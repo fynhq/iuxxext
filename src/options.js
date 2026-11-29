@@ -23,6 +23,7 @@
     error: document.getElementById('wl-error'),
     whitelist: document.getElementById('wl-list'),
     whitelistEmpty: document.getElementById('wl-empty'),
+    version: document.getElementById('app-version'),
     rulesRoot: document.getElementById('rules-root'),
     rulesEmpty: document.getElementById('rules-empty'),
     rulesCount: document.getElementById('rules-count'),
@@ -72,8 +73,18 @@
 
   IUXX.applyI18n();
   els.undoBtn.textContent = t('undo');
+  setVersion();
 
   init();
+
+  function setVersion() {
+    try {
+      const manifest = api.runtime.getManifest();
+      els.version.textContent = t('footerVersion', [String(manifest.version || '')]);
+    } catch {
+      els.version.textContent = '';
+    }
+  }
 
   async function init() {
     bindEvents();

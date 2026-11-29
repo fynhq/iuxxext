@@ -29,6 +29,12 @@
   "optionsIntro": {
     "message": "Manage rules, exceptions, and backups."
   },
+  "footerVersion": {
+    "message": "Version $1"
+  },
+  "projectLink": {
+    "message": "GitHub project"
+  },
   "behaviorHeading": {
     "message": "Behavior"
   },
