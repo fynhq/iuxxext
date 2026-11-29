@@ -458,9 +458,21 @@
     }
     .panel.show { display: block; }
     .panel-grip { display: none; }
-    .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .panel-title { font-weight: 650; font-size: 13px; }
-    .panel-depth { color: var(--iu-muted); font-size: 11.5px; white-space: nowrap; }
+    .panel-depth { margin-left: auto; color: var(--iu-muted); font-size: 11.5px; white-space: nowrap; }
+    .panel-close {
+      display: none; flex: none; appearance: none; padding: 0; border: 0;
+      background: transparent; color: var(--iu-muted); border-radius: 10px;
+      cursor: pointer; align-items: center; justify-content: center;
+    }
+    .panel-close:hover { background: var(--iu-hover); color: var(--iu-text); }
+    .panel-close:focus-visible { outline: 2px solid var(--iu-primary); outline-offset: 1px; }
+    .panel-close::before {
+      content: ""; width: 13px; height: 13px; background: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.6 1.6l8.8 8.8M10.4 1.6l-8.8 8.8' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.6 1.6l8.8 8.8M10.4 1.6l-8.8 8.8' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
+    }
     .panel-desc {
       margin-top: 2px; color: var(--iu-text); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -554,15 +566,19 @@
         content: ""; width: 44px; height: 5px; border-radius: 999px;
         background: var(--iu-btn-border);
       }
-      .panel-head { touch-action: none; cursor: grab; }
+      .panel-head { touch-action: none; cursor: grab; padding-right: 46px; }
+      .panel-close {
+        display: inline-flex; position: absolute; top: 6px; right: 6px;
+        width: 44px; height: 44px;
+      }
       .panel.dragging { user-select: none; }
       .panel.dragging, .panel.dragging .panel-grip, .panel.dragging .panel-head { cursor: grabbing; }
       .panel-actions {
         display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
       }
-      .panel-actions .pbtn.exit { margin-right: 0; }
-      .panel-actions .pbtn.primary { grid-column: 1 / -1; }
-      .panel.panel-empty .panel-actions { display: flex; justify-content: flex-end; }
+      .panel-actions .pbtn.exit { display: none; }
+      .panel-actions .pbtn.primary { grid-column: auto; }
+      .panel.panel-empty .panel-actions { display: none; }
       .pbtn { min-height: 44px; padding: 8px 12px; font-size: 14px; }
       .panel-mini-btn { min-height: 36px; padding: 6px 10px; font-size: 12.5px; }
       .panel-select { min-height: 36px; font-size: 12.5px; }
@@ -863,6 +879,7 @@
     let growBtn = null;
     let reselectBtn = null;
     let exitBtn = null;
+    let closeBtn = null;
     let confirmBtn = null;
     let zapBar = null;
     let zapCount = null;
@@ -903,7 +920,13 @@
       panelTitle.textContent = t('panelEmptyTitle');
       panelDepth = document.createElement('span');
       panelDepth.className = 'panel-depth';
-      panelHead.append(panelTitle, panelDepth);
+      closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'panel-close';
+      closeBtn.setAttribute('aria-label', t('exit'));
+      closeBtn.title = t('exit');
+      closeBtn.addEventListener('click', stopPicker);
+      panelHead.append(panelTitle, panelDepth, closeBtn);
 
       panelDesc = document.createElement('div');
       panelDesc.className = 'panel-desc';
@@ -1341,6 +1364,8 @@
     function startPanelDrag(event) {
       if (mode !== 'block' || dragPointerId !== null || event.button !== 0 ||
           !panel.classList.contains('show')) return;
+      const target = event.target;
+      if (target && typeof target.closest === 'function' && target.closest('button')) return;
       const rect = panel.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) return;
       dragPointerId = event.pointerId;
