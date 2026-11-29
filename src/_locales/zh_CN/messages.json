@@ -30,10 +30,7 @@
     "message": "管理规则、例外与备份。"
   },
   "footerVersion": {
-    "message": "版本 $1"
-  },
-  "projectLink": {
-    "message": "GitHub 项目主页"
+    "message": "IUxx v$1"
   },
   "behaviorHeading": {
     "message": "行为"
