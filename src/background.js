@@ -34,6 +34,16 @@ function cssSessionKey(tabId) {
 }
 
 async function rememberCssState(tabId, state) {
+  if (!state || !state.css) {
+    cssState.delete(tabId);
+    try {
+      if (api.storage.session && typeof api.storage.session.remove === 'function') {
+        await api.storage.session.remove(cssSessionKey(tabId));
+      }
+    } catch {
+    }
+    return;
+  }
   cssState.set(tabId, state);
   try {
     if (api.storage.session && typeof api.storage.session.set === 'function') {

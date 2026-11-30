@@ -72,7 +72,7 @@
   let pendingReload = false;
   let errorTimer = 0;
   let importBusy = false;
-  const collapsedHosts = new Set();
+  const expandedHosts = new Set();
   const statusTimers = new WeakMap();
   const undo = createUndoBar({
     bar: els.undoBar,
@@ -390,10 +390,10 @@
       if (!group.rules.length) continue;
       const details = document.createElement('details');
       details.className = 'domain-group';
-      details.open = search ? true : !collapsedHosts.has(group.host);
+      details.open = search ? true : expandedHosts.has(group.host);
       details.addEventListener('toggle', () => {
-        if (details.open) collapsedHosts.delete(group.host);
-        else collapsedHosts.add(group.host);
+        if (details.open) expandedHosts.add(group.host);
+        else expandedHosts.delete(group.host);
       });
 
       const head = document.createElement('summary');
@@ -568,6 +568,7 @@
           return false;
         }
         if (!restored || !restored.ok) return false;
+        expandedHosts.add(removed.host);
         scheduleRender(true);
         return true;
       });
@@ -695,6 +696,7 @@
         return;
       }
       resetRuleForm();
+      expandedHosts.add(host);
       scheduleRender(true);
       setStatus(els.rulesStatus, t('ruleSaved'));
     } catch {

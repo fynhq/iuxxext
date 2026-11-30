@@ -47,6 +47,11 @@
   let syncToken = 0;
   let pathWatchTimer = 0;
   let lastPathname = location.pathname;
+  let currentStore = { rules: [], whitelist: [] };
+  let syncedCss = null;
+  let userCssApplied = false;
+  let pathWatchEnabled = false;
+  let pathVisibilityBound = false;
   let localStyleEl = null;
   let localSheet = null;
   let pendingLocalCss = '';
@@ -97,11 +102,21 @@
 
     try {
       const store = await readStore();
+      currentStore = store;
       applyState(store);
       // Hide before first paint and without waiting for the background page.
       const css = buildCss(activeSelectors);
       applyLocalCss(css);
-      syncUserCss(css).catch(() => {});
+      // Don't wake the background page for pages without matching rules.
+      if (css) {
+        syncUserCss(css).then((applied) => {
+          if (!applied) return;
+          syncedCss = css;
+          userCssApplied = true;
+        });
+      } else {
+        syncedCss = '';
+      }
     } catch {
     }
 
@@ -142,24 +157,54 @@
   }
 
   function watchPathChanges(enabled) {
-    if (enabled && !pathWatchTimer) {
+    pathWatchEnabled = !!enabled;
+    if (pathWatchEnabled) {
       lastPathname = location.pathname;
-      pathWatchTimer = setInterval(checkPathChange, 800);
       window.addEventListener('popstate', checkPathChange);
       window.addEventListener('hashchange', checkPathChange);
-    } else if (!enabled && pathWatchTimer) {
-      clearInterval(pathWatchTimer);
-      pathWatchTimer = 0;
-      window.removeEventListener('popstate', checkPathChange);
-      window.removeEventListener('hashchange', checkPathChange);
+      if (!pathVisibilityBound) {
+        document.addEventListener('visibilitychange', onPathVisibilityChange);
+        pathVisibilityBound = true;
+      }
+      startPathTimer();
+      return;
+    }
+    stopPathTimer();
+    window.removeEventListener('popstate', checkPathChange);
+    window.removeEventListener('hashchange', checkPathChange);
+    if (pathVisibilityBound) {
+      document.removeEventListener('visibilitychange', onPathVisibilityChange);
+      pathVisibilityBound = false;
     }
   }
 
+  function startPathTimer() {
+    if (pathWatchTimer || document.hidden) return;
+    pathWatchTimer = setInterval(checkPathChange, 800);
+  }
+
+  function stopPathTimer() {
+    if (!pathWatchTimer) return;
+    clearInterval(pathWatchTimer);
+    pathWatchTimer = 0;
+  }
+
+  function onPathVisibilityChange() {
+    if (document.hidden) {
+      stopPathTimer();
+      return;
+    }
+    checkPathChange();
+    if (pathWatchEnabled) startPathTimer();
+  }
+
   function checkPathChange() {
+    if (document.hidden) return;
     const next = location.pathname;
     if (next === lastPathname) return;
     lastPathname = next;
-    syncFromStorage();
+    applyState(currentStore);
+    syncPageCss().catch(() => {});
   }
 
   async function syncFromStorage() {
@@ -167,6 +212,7 @@
     try {
       const store = await readStore();
       if (token !== syncToken) return;
+      currentStore = store;
       applyState(store);
       await syncPageCss();
       if (whitelisted && picker && picker.mode === 'block') {
@@ -181,7 +227,16 @@
   async function syncPageCss() {
     const css = buildCss(activeSelectors);
     applyLocalCss(css);
-    await syncUserCss(css);
+    if (css === syncedCss) return;
+    if (!css && !userCssApplied) {
+      syncedCss = '';
+      return;
+    }
+    const applied = await syncUserCss(css);
+    if (applied) {
+      syncedCss = css;
+      userCssApplied = !!css;
+    }
   }
 
   async function syncUserCss(css) {
@@ -191,7 +246,9 @@
         css,
         token: loadToken
       });
+      return true;
     } catch {
+      return false;
     }
   }
 
@@ -319,11 +376,12 @@
     const timeout = timeoutMs || 2500;
     let lastError = null;
     for (let i = 0; i < tries; i += 1) {
+      let timer = 0;
       try {
         return await Promise.race([
           api.runtime.sendMessage(message),
           new Promise((resolve, reject) => {
-            setTimeout(() => reject(new Error('Background response timed out')), timeout);
+            timer = setTimeout(() => reject(new Error('Background response timed out')), timeout);
           })
         ]);
       } catch (error) {
@@ -331,6 +389,8 @@
         if (i + 1 < tries) {
           await new Promise((resolve) => setTimeout(resolve, 120));
         }
+      } finally {
+        clearTimeout(timer);
       }
     }
     throw lastError || new Error('Background message failed');
