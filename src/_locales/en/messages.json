@@ -29,6 +29,15 @@
   "optionsIntro": {
     "message": "Manage rules, exceptions, and backups."
   },
+  "tabsAria": {
+    "message": "Settings sections"
+  },
+  "generalHeading": {
+    "message": "General"
+  },
+  "exceptionsHint": {
+    "message": "Sites in this list are never blocked. Entries also cover their subdomains."
+  },
   "footerVersion": {
     "message": "IUxx v$1"
   },

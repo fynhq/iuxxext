@@ -15,96 +15,108 @@
     </div>
   </header>
 
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="tabsAria">
+    <button id="tab-rules" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-rules" data-tab="rules">
+      <span data-i18n="allRulesHeading">Rules</span>
+      <span id="rules-count" class="badge">0</span>
+    </button>
+    <button id="tab-exceptions" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-exceptions" tabindex="-1" data-tab="exceptions">
+      <span data-i18n="whitelistHeading">Exceptions</span>
+      <span id="whitelist-count" class="badge">0</span>
+    </button>
+    <button id="tab-general" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-general" tabindex="-1" data-tab="general">
+      <span data-i18n="generalHeading">General</span>
+    </button>
+  </nav>
+
   <main>
-    <section class="card card-compact">
-      <div class="card-head">
-        <h2 data-i18n="behaviorHeading">Behavior</h2>
-      </div>
-      <label class="check-row">
-        <input id="keep-open" type="checkbox">
-        <span data-i18n="keepPickerOpen">Keep picker open after blocking</span>
-      </label>
-      <p id="behavior-status" class="status" role="status"></p>
-    </section>
+    <section id="panel-rules" class="panel" role="tabpanel" aria-labelledby="tab-rules">
+      <details id="rule-card" class="card details-card">
+        <summary class="card-head">
+          <h2 id="rule-form-title" data-i18n="addRuleHeading">Add rule</h2>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="details-body">
+          <form id="rule-form" class="rule-form">
+            <div class="field-row">
+              <div class="field">
+                <label for="rule-host" data-i18n="ruleHostLabel">Site</label>
+                <input id="rule-host" type="text" placeholder="example.com" data-i18n-placeholder="ruleHostPlaceholder" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="rule-scope" data-i18n="ruleScopeLabel">Scope</label>
+                <select id="rule-scope">
+                  <option value="host" data-i18n="scopeHost">This host</option>
+                  <option value="domain" data-i18n="scopeDomain">Host + subdomains</option>
+                  <option value="global" data-i18n="scopeGlobal">All sites</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="rule-selector" data-i18n="ruleSelectorLabel">Selector</label>
+              <input id="rule-selector" type="text" placeholder=".ad-banner" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="rule-path" data-i18n="rulePathLabel">Path prefix</label>
+                <input id="rule-path" type="text" placeholder="/watch" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="rule-preview" data-i18n="rulePreviewLabel">Label</label>
+                <input id="rule-preview" type="text" placeholder="Promo banner" data-i18n-placeholder="rulePreviewPlaceholder" autocomplete="off">
+              </div>
+            </div>
+            <p class="field-hint" data-i18n="ruleFormHint">Limits to this path and its subpaths.</p>
+            <div class="form-actions">
+              <button id="rule-submit" class="primary" type="submit" data-i18n="addRuleButton">Add</button>
+              <button id="rule-cancel" class="ghost" type="button" data-i18n="cancel" hidden>Cancel</button>
+            </div>
+            <p id="rule-error" class="form-error hidden" role="alert"></p>
+          </form>
+        </div>
+      </details>
 
-    <section class="card">
-      <div class="card-head">
-        <h2 data-i18n="whitelistHeading">Exceptions</h2>
-      </div>
-      <form id="wl-form" class="wl-form">
-        <input id="wl-input" type="text" placeholder="example.com" data-i18n-placeholder="whitelistPlaceholder" autocomplete="off" spellcheck="false" aria-label="Domain to add to exceptions" data-i18n-aria-label="whitelistInputAria">
-        <button id="wl-add" type="submit" data-i18n="add">Add</button>
-      </form>
-      <p id="wl-error" class="form-error hidden" role="alert"></p>
-      <ul id="wl-list" class="wl-list"></ul>
-      <p id="wl-empty" class="empty" data-i18n="whitelistEmpty">No exceptions yet.</p>
-    </section>
-
-    <details id="rule-card" class="card details-card">
-      <summary class="card-head">
-        <h2 id="rule-form-title" data-i18n="addRuleHeading">Add rule</h2>
-        <span class="chevron" aria-hidden="true"></span>
-      </summary>
-      <div class="details-body">
-        <form id="rule-form" class="rule-form">
-          <div class="field-row">
-            <div class="field">
-              <label for="rule-host" data-i18n="ruleHostLabel">Site</label>
-              <input id="rule-host" type="text" placeholder="example.com" data-i18n-placeholder="ruleHostPlaceholder" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field">
-              <label for="rule-scope" data-i18n="ruleScopeLabel">Scope</label>
-              <select id="rule-scope">
-                <option value="host" data-i18n="scopeHost">This host</option>
-                <option value="domain" data-i18n="scopeDomain">Host + subdomains</option>
-                <option value="global" data-i18n="scopeGlobal">All sites</option>
-              </select>
-            </div>
-          </div>
-          <div class="field">
-            <label for="rule-selector" data-i18n="ruleSelectorLabel">Selector</label>
-            <input id="rule-selector" type="text" placeholder=".ad-banner" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="rule-path" data-i18n="rulePathLabel">Path prefix</label>
-              <input id="rule-path" type="text" placeholder="/watch" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field">
-              <label for="rule-preview" data-i18n="rulePreviewLabel">Label</label>
-              <input id="rule-preview" type="text" placeholder="Promo banner" data-i18n-placeholder="rulePreviewPlaceholder" autocomplete="off">
-            </div>
-          </div>
-          <p class="field-hint" data-i18n="ruleFormHint">Limits to this path and its subpaths.</p>
-          <div class="form-actions">
-            <button id="rule-submit" class="primary" type="submit" data-i18n="addRuleButton">Add</button>
-            <button id="rule-cancel" class="ghost" type="button" data-i18n="cancel" hidden>Cancel</button>
-          </div>
-          <p id="rule-error" class="form-error hidden" role="alert"></p>
-        </form>
-      </div>
-    </details>
-
-    <section class="card">
-      <div class="card-head rules-head">
-        <h2><span data-i18n="allRulesHeading">Rules</span> <span id="rules-count" class="badge">0</span></h2>
+      <section class="card rules-card">
         <div class="rules-toolbar">
           <input id="rule-search" type="search" placeholder="Search rules" data-i18n-placeholder="ruleSearchPlaceholder" autocomplete="off" aria-label="Search rules" data-i18n-aria-label="ruleSearchAria">
           <span id="search-count" class="search-count"></span>
         </div>
         <p id="limit-warning" class="limit-warning hidden"></p>
         <p id="rules-status" class="status" role="status"></p>
-      </div>
-      <div id="rules-root" class="rules-root"></div>
-      <p id="rules-empty" class="empty" data-i18n="rulesEmpty">No rules yet.</p>
+        <div id="rules-root" class="rules-root"></div>
+        <p id="rules-empty" class="empty" data-i18n="rulesEmpty">No rules yet.</p>
+      </section>
     </section>
 
-    <details id="backup-card" class="card details-card">
-      <summary class="card-head">
-        <h2 data-i18n="backupHeading">Backup</h2>
-        <span class="chevron" aria-hidden="true"></span>
-      </summary>
-      <div class="details-body">
+    <section id="panel-exceptions" class="panel hidden" role="tabpanel" aria-labelledby="tab-exceptions">
+      <section class="card">
+        <p class="card-hint" data-i18n="exceptionsHint">Sites in this list are never blocked. Entries also cover their subdomains.</p>
+        <form id="wl-form" class="wl-form">
+          <input id="wl-input" type="text" placeholder="example.com" data-i18n-placeholder="whitelistPlaceholder" autocomplete="off" spellcheck="false" aria-label="Domain to add to exceptions" data-i18n-aria-label="whitelistInputAria">
+          <button id="wl-add" type="submit" data-i18n="add">Add</button>
+        </form>
+        <p id="wl-error" class="form-error hidden" role="alert"></p>
+        <ul id="wl-list" class="wl-list"></ul>
+        <p id="wl-empty" class="empty" data-i18n="whitelistEmpty">No exceptions yet.</p>
+      </section>
+    </section>
+
+    <section id="panel-general" class="panel hidden" role="tabpanel" aria-labelledby="tab-general">
+      <section class="card card-compact">
+        <div class="card-head">
+          <h2 data-i18n="behaviorHeading">Behavior</h2>
+        </div>
+        <label class="check-row">
+          <input id="keep-open" type="checkbox">
+          <span data-i18n="keepPickerOpen">Keep picker open after blocking</span>
+        </label>
+        <p id="behavior-status" class="status" role="status"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="backupHeading">Backup</h2>
+        </div>
         <div class="backup-actions">
           <button id="export-btn" class="primary" type="button" data-i18n="exportButton">Export</button>
           <select id="import-mode" class="select" aria-label="Import mode" data-i18n-aria-label="importModeAria">
@@ -115,8 +127,8 @@
           <input id="import-file" type="file" accept="application/json,.json" hidden>
         </div>
         <p id="backup-status" class="status" role="status"></p>
-      </div>
-    </details>
+      </section>
+    </section>
   </main>
 
   <footer class="page-foot">

@@ -29,6 +29,15 @@
   "optionsIntro": {
     "message": "管理规则、例外与备份。"
   },
+  "tabsAria": {
+    "message": "设置分区"
+  },
+  "generalHeading": {
+    "message": "常规"
+  },
+  "exceptionsHint": {
+    "message": "列表中的网站不会被屏蔽，条目同时覆盖其子域名。"
+  },
   "footerVersion": {
     "message": "IUxx v$1"
   },

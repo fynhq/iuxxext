@@ -17,12 +17,19 @@
   } = IUXX;
 
   const els = {
+    tabs: document.getElementById('tabs'),
+    panels: {
+      rules: document.getElementById('panel-rules'),
+      exceptions: document.getElementById('panel-exceptions'),
+      general: document.getElementById('panel-general')
+    },
     form: document.getElementById('wl-form'),
     input: document.getElementById('wl-input'),
     addButton: document.getElementById('wl-add'),
     error: document.getElementById('wl-error'),
     whitelist: document.getElementById('wl-list'),
     whitelistEmpty: document.getElementById('wl-empty'),
+    whitelistCount: document.getElementById('whitelist-count'),
     version: document.getElementById('app-version'),
     rulesRoot: document.getElementById('rules-root'),
     rulesEmpty: document.getElementById('rules-empty'),
@@ -54,6 +61,8 @@
     undoBtn: document.getElementById('undo-btn')
   };
 
+  const TAB_NAMES = ['rules', 'exceptions', 'general'];
+  let currentTab = 'rules';
   let store = { rules: [], whitelist: [] };
   let settings = { keepPickerOpen: false };
   let editingId = null;
@@ -87,6 +96,7 @@
   }
 
   async function init() {
+    initTabs();
     bindEvents();
     api.storage.onChanged.addListener(onStorageChanged);
     await Promise.all([load(), loadSettings()]);
@@ -94,7 +104,75 @@
     updateFormForScope();
   }
 
+  function initTabs() {
+    activateTab(tabFromHash());
+  }
+
+  function tabFromHash() {
+    const name = String(location.hash || '').replace(/^#/, '').toLowerCase();
+    return TAB_NAMES.includes(name) ? name : 'rules';
+  }
+
+  function tabButton(name) {
+    return els.tabs ? els.tabs.querySelector(`[data-tab="${name}"]`) : null;
+  }
+
+  function activateTab(name, options) {
+    const opts = options || {};
+    const target = TAB_NAMES.includes(name) ? name : 'rules';
+    currentTab = target;
+    for (const tabName of TAB_NAMES) {
+      const button = tabButton(tabName);
+      const panel = els.panels[tabName];
+      const selected = tabName === target;
+      if (button) {
+        button.setAttribute('aria-selected', selected ? 'true' : 'false');
+        button.tabIndex = selected ? 0 : -1;
+      }
+      if (panel) panel.classList.toggle('hidden', !selected);
+    }
+    const hash = '#' + target;
+    if (opts.updateHash !== false && location.hash !== hash) {
+      try {
+        history.replaceState(null, '', hash);
+      } catch {
+        location.hash = target;
+      }
+    }
+    if (opts.focus) {
+      const button = tabButton(target);
+      if (button) button.focus();
+    }
+  }
+
+  function onTabClick(event) {
+    if (!event.target || typeof event.target.closest !== 'function') return;
+    const button = event.target.closest('[data-tab]');
+    if (!button || !els.tabs.contains(button)) return;
+    activateTab(button.dataset.tab);
+  }
+
+  function onTabKeydown(event) {
+    const key = event.key;
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return;
+    const index = TAB_NAMES.indexOf(currentTab);
+    let next = index;
+    if (key === 'ArrowLeft') next = (index - 1 + TAB_NAMES.length) % TAB_NAMES.length;
+    else if (key === 'ArrowRight') next = (index + 1) % TAB_NAMES.length;
+    else if (key === 'Home') next = 0;
+    else next = TAB_NAMES.length - 1;
+    event.preventDefault();
+    activateTab(TAB_NAMES[next], { focus: true });
+  }
+
+  function onHashChange() {
+    activateTab(tabFromHash(), { updateHash: false });
+  }
+
   function bindEvents() {
+    els.tabs.addEventListener('click', onTabClick);
+    els.tabs.addEventListener('keydown', onTabKeydown);
+    window.addEventListener('hashchange', onHashChange);
     els.form.addEventListener('submit', onAddWhitelist);
     els.whitelist.addEventListener('click', onWhitelistClick);
     els.rulesRoot.addEventListener('click', onRuleClick);
@@ -231,6 +309,7 @@
 
   function renderWhitelist() {
     const domains = store.whitelist.slice().sort();
+    els.whitelistCount.textContent = String(domains.length);
     els.whitelistEmpty.classList.toggle('hidden', domains.length > 0);
     els.whitelist.textContent = '';
     for (const domain of domains) {
