@@ -47,7 +47,10 @@
   let syncToken = 0;
   let pathWatchTimer = 0;
   let lastPathname = location.pathname;
-  let fallbackStyleEl = null;
+  let localStyleEl = null;
+  let localSheet = null;
+  let pendingLocalCss = '';
+  let styleHostObserver = null;
   let resolveReady = null;
   const contextPoint = { x: -1, y: -1, at: 0 };
   const stateReady = new Promise((resolve) => {
@@ -88,15 +91,25 @@
   }
 
   async function init() {
+    const settingsReady = readSettings().then((next) => {
+      settings = next;
+    }).catch(() => {});
+
     try {
-      const [store, loadedSettings] = await Promise.all([readStore(), readSettings()]);
-      settings = loadedSettings;
+      const store = await readStore();
       applyState(store);
-      await syncPageCss();
+      // Hide before first paint and without waiting for the background page.
+      const css = buildCss(activeSelectors);
+      applyLocalCss(css);
+      syncUserCss(css).catch(() => {});
     } catch {
-    } finally {
-      resolveReady();
     }
+
+    try {
+      await settingsReady;
+    } catch {
+    }
+    resolveReady();
   }
 
   function onStorageChanged(changes, area) {
@@ -167,34 +180,115 @@
 
   async function syncPageCss() {
     const css = buildCss(activeSelectors);
-    let ok = false;
+    applyLocalCss(css);
+    await syncUserCss(css);
+  }
+
+  async function syncUserCss(css) {
     try {
-      const result = await api.runtime.sendMessage({
+      await api.runtime.sendMessage({
         type: 'APPLY_CSS',
         css,
         token: loadToken
       });
-      ok = !!(result && result.ok);
     } catch {
     }
-    applyFallbackStyle(ok ? '' : css);
   }
 
-  function applyFallbackStyle(css) {
+  function applyLocalCss(css) {
     if (!css) {
-      if (fallbackStyleEl) {
-        fallbackStyleEl.remove();
-        fallbackStyleEl = null;
-      }
+      clearLocalCss();
       return;
     }
-    if (!fallbackStyleEl || !fallbackStyleEl.isConnected) {
-      const root = document.head || document.documentElement;
-      if (!root) return;
-      fallbackStyleEl = document.createElement('style');
-      root.appendChild(fallbackStyleEl);
+    if (applySheetCss(css)) {
+      removeLocalStyle();
+      return;
     }
-    fallbackStyleEl.textContent = css;
+    writeLocalStyle(css);
+  }
+
+  // A constructed stylesheet is not subject to the page's style-src CSP,
+  // so it can hide elements even on strict pages before the user sheet lands.
+  function applySheetCss(css) {
+    if (typeof CSSStyleSheet !== 'function' ||
+        typeof CSSStyleSheet.prototype.replaceSync !== 'function' ||
+        !('adoptedStyleSheets' in document)) {
+      return false;
+    }
+    try {
+      if (!localSheet) localSheet = new CSSStyleSheet();
+      localSheet.replaceSync(css);
+      const current = Array.prototype.slice.call(document.adoptedStyleSheets);
+      if (current.indexOf(localSheet) === -1) {
+        document.adoptedStyleSheets = current.concat(localSheet);
+      }
+      return true;
+    } catch {
+      removeLocalSheet();
+      return false;
+    }
+  }
+
+  function removeLocalSheet() {
+    if (!localSheet) return;
+    const sheet = localSheet;
+    localSheet = null;
+    try {
+      const current = Array.prototype.slice.call(document.adoptedStyleSheets || []);
+      const index = current.indexOf(sheet);
+      if (index !== -1) {
+        current.splice(index, 1);
+        document.adoptedStyleSheets = current;
+      }
+    } catch {
+    }
+  }
+
+  function writeLocalStyle(css) {
+    pendingLocalCss = css;
+    const root = document.head || document.documentElement;
+    if (!root) {
+      watchStyleHost();
+      return;
+    }
+    if (!localStyleEl || !localStyleEl.isConnected) {
+      localStyleEl = document.createElement('style');
+      root.appendChild(localStyleEl);
+    }
+    localStyleEl.textContent = css;
+    pendingLocalCss = '';
+  }
+
+  function removeLocalStyle() {
+    pendingLocalCss = '';
+    if (styleHostObserver) {
+      styleHostObserver.disconnect();
+      styleHostObserver = null;
+    }
+    if (localStyleEl) {
+      localStyleEl.remove();
+      localStyleEl = null;
+    }
+  }
+
+  function watchStyleHost() {
+    if (styleHostObserver) return;
+    styleHostObserver = new MutationObserver(() => {
+      const css = pendingLocalCss;
+      if (!css) {
+        removeLocalStyle();
+        return;
+      }
+      if (!document.head && !document.documentElement) return;
+      removeLocalStyle();
+      writeLocalStyle(css);
+    });
+    styleHostObserver.observe(document, { childList: true, subtree: true });
+  }
+
+  function clearLocalCss() {
+    removeLocalStyle();
+    removeLocalSheet();
   }
 
   function isApplicableSelector(selector) {
