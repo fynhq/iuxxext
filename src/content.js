@@ -11,21 +11,15 @@
     SETTINGS_KEY,
     normalizeDomain,
     normalizePath,
-    normalizeRule,
-    normalizeScope,
     readStore,
     readSettings,
     isWhitelisted,
     ruleMatchesHost,
     selectorsForPage,
+    safeCssSelector,
     buildCss,
     selectorIsStorable,
     selectorTargetsRoot,
-    looksDynamicId,
-    stableClasses,
-    countAnchorRules,
-    MAX_RULES_PER_ANCHOR,
-    MAX_RULES_TOTAL,
     makeId,
     describeElement,
     t
@@ -48,8 +42,11 @@
   let pathWatchTimer = 0;
   let lastPathname = location.pathname;
   let currentStore = { rules: [], whitelist: [] };
-  let syncedCss = null;
-  let userCssApplied = false;
+  let confirmedCss = '';
+  let cssSyncPromise = null;
+  let cssSyncRerun = false;
+  let cssRetryTimer = 0;
+  let cssRetryFailures = 0;
   let pathWatchEnabled = false;
   let pathVisibilityBound = false;
   let localStyleEl = null;
@@ -81,6 +78,15 @@
   });
 
   api.storage.onChanged.addListener(onStorageChanged);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    cssRetryFailures = 0;
+    syncPageCss().catch(() => {});
+  });
+  window.addEventListener('pageshow', () => {
+    cssRetryFailures = 0;
+    syncPageCss().catch(() => {});
+  });
   window.addEventListener('contextmenu', onContextPoint, true);
   try {
     localStorage.removeItem(LEGACY_CACHE_PREFIX + hostname);
@@ -109,13 +115,7 @@
       applyLocalCss(css);
       // Don't wake the background page for pages without matching rules.
       if (css) {
-        syncUserCss(css).then((applied) => {
-          if (!applied) return;
-          syncedCss = css;
-          userCssApplied = true;
-        });
-      } else {
-        syncedCss = '';
+        syncPageCss().catch(() => {});
       }
     } catch {
     }
@@ -204,6 +204,7 @@
     if (next === lastPathname) return;
     lastPathname = next;
     applyState(currentStore);
+    cssRetryFailures = 0;
     syncPageCss().catch(() => {});
   }
 
@@ -214,6 +215,7 @@
       if (token !== syncToken) return;
       currentStore = store;
       applyState(store);
+      cssRetryFailures = 0;
       await syncPageCss();
       if (whitelisted && picker && picker.mode === 'block') {
         picker.destroy();
@@ -224,29 +226,59 @@
     }
   }
 
-  async function syncPageCss() {
-    const css = buildCss(activeSelectors);
-    applyLocalCss(css);
-    if (css === syncedCss) return;
-    if (!css && !userCssApplied) {
-      syncedCss = '';
-      return;
+  function syncPageCss() {
+    if (cssSyncPromise) {
+      cssSyncRerun = true;
+      return cssSyncPromise;
     }
-    const applied = await syncUserCss(css);
-    if (applied) {
-      syncedCss = css;
-      userCssApplied = !!css;
+    clearTimeout(cssRetryTimer);
+    cssRetryTimer = 0;
+    cssSyncPromise = reconcileCss().finally(() => {
+      cssSyncPromise = null;
+    });
+    return cssSyncPromise;
+  }
+
+  async function reconcileCss() {
+    try {
+      do {
+        cssSyncRerun = false;
+        const css = buildCss(activeSelectors);
+        applyLocalCss(css);
+        if (css === confirmedCss) {
+          continue;
+        }
+        const applied = await syncUserCss(css);
+        if (!applied) {
+          scheduleCssRetry();
+          return;
+        }
+        confirmedCss = css;
+        cssRetryFailures = 0;
+      } while (cssSyncRerun || buildCss(activeSelectors) !== confirmedCss);
+    } catch {
+      scheduleCssRetry();
     }
+  }
+
+  function scheduleCssRetry() {
+    if (cssRetryTimer || cssRetryFailures >= 4 || document.hidden) return;
+    const delay = Math.min(8000, 500 * (2 ** cssRetryFailures));
+    cssRetryFailures += 1;
+    cssRetryTimer = setTimeout(() => {
+      cssRetryTimer = 0;
+      syncPageCss().catch(() => {});
+    }, delay);
   }
 
   async function syncUserCss(css) {
     try {
-      await api.runtime.sendMessage({
+      const response = await api.runtime.sendMessage({
         type: 'APPLY_CSS',
         css,
         token: loadToken
       });
-      return true;
+      return !!(response && response.ok === true);
     } catch {
       return false;
     }
@@ -363,14 +395,6 @@
     }
   }
 
-  function sameRuleShape(a, b) {
-    return !!a && !!b &&
-      a.host === b.host &&
-      a.scope === b.scope &&
-      a.path === b.path &&
-      a.selector === b.selector;
-  }
-
   async function sendMessageWithRetry(message, attempts, timeoutMs) {
     const tries = attempts || 2;
     const timeout = timeoutMs || 2500;
@@ -394,45 +418,6 @@
       }
     }
     throw lastError || new Error('Background message failed');
-  }
-
-  async function addRuleDirect(payload) {
-    const store = await readStore();
-    const scope = normalizeScope(payload.scope);
-    const rule = normalizeRule({
-      id: makeId(),
-      host: scope === 'global' ? '*' : payload.hostname,
-      scope,
-      selector: payload.selector,
-      path: payload.path,
-      preview: payload.preview,
-      enabled: true,
-      createdAt: Date.now()
-    });
-    if (!rule) return { ok: false, error: 'invalid' };
-    if (rule.scope !== 'global' && isWhitelisted(rule.host, store.whitelist)) {
-      return { ok: false, error: 'whitelisted' };
-    }
-    const existing = store.rules.find((item) => sameRuleShape(item, rule));
-    if (existing) return { ok: true, rule: existing, duplicate: true };
-    if (countAnchorRules(store.rules, rule.host) >= MAX_RULES_PER_ANCHOR) {
-      return { ok: false, error: 'limit' };
-    }
-    if (store.rules.length >= MAX_RULES_TOTAL) {
-      return { ok: false, error: 'limitTotal' };
-    }
-    store.rules.push(rule);
-    await api.storage.local.set({ [RULES_KEY]: { version: 2, rules: store.rules } });
-    return { ok: true, rule };
-  }
-
-  async function removeRuleDirect(id) {
-    const store = await readStore();
-    const index = store.rules.findIndex((rule) => rule.id === id);
-    if (index === -1) return { ok: true, removed: null };
-    const [removed] = store.rules.splice(index, 1);
-    await api.storage.local.set({ [RULES_KEY]: { version: 2, rules: store.rules } });
-    return { ok: true, removed };
   }
 
   async function startPicker(mode, source) {
@@ -746,255 +731,7 @@
   `;
 
   const MAX_SELECTOR_LENGTH = IUXX.MAX_SELECTOR_LENGTH;
-  const MAX_DEPTH = 32;
-  const ATTRIBUTE_CANDIDATES = [
-    'data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-cy',
-    'name', 'aria-label', 'role'
-  ];
-  const MEDIA_TAGS = new Set(['img', 'iframe', 'embed', 'video', 'audio', 'source']);
-
-  function isUnique(selector) {
-    try {
-      return document.querySelectorAll(selector).length === 1;
-    } catch {
-      return false;
-    }
-  }
-
-  function countMatches(selector) {
-    try {
-      return document.querySelectorAll(selector).length;
-    } catch {
-      return 0;
-    }
-  }
-
-  function selectorForId(el) {
-    if (!el.id || looksDynamicId(el.id)) return null;
-    const selector = '#' + CSS.escape(el.id);
-    return isUnique(selector) ? selector : null;
-  }
-
-  function escapeAttrValue(value) {
-    return String(value)
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/[\r\n\f]/g, ' ');
-  }
-
-  function mediaAttributeCandidates(el) {
-    const out = [];
-    const tag = el.localName;
-    if (tag === 'a') {
-      const href = el.getAttribute('href');
-      if (href) {
-        const trimmed = href.trim();
-        const withoutHash = trimmed.split('#')[0];
-        const clean = withoutHash.split('?')[0];
-        if (clean && clean.length <= 220) {
-          out.push({ name: 'href', value: clean, op: clean !== trimmed ? '^' : '=' });
-        }
-      }
-    }
-    if (MEDIA_TAGS.has(tag)) {
-      const src = el.getAttribute('src');
-      if (src) {
-        const trimmed = src.trim();
-        if (trimmed && !trimmed.startsWith('data:') && !trimmed.startsWith('blob:') && trimmed.length <= 300) {
-          out.push({ name: 'src', value: trimmed, op: '=' });
-        }
-      }
-    }
-    if (tag === 'img') {
-      const alt = el.getAttribute('alt');
-      if (alt && alt.length <= 120) out.push({ name: 'alt', value: alt, op: '=' });
-    }
-    return out;
-  }
-
-  function attributeCandidates(el) {
-    const out = [];
-    for (const name of ATTRIBUTE_CANDIDATES) {
-      const value = el.getAttribute(name);
-      if (!value || value.length > 160) continue;
-      out.push({ name, value, op: '=' });
-    }
-    out.push(...mediaAttributeCandidates(el));
-    return out;
-  }
-
-  function attributeSelector(el, candidate) {
-    return `${el.localName}[${candidate.name}${candidate.op}"${escapeAttrValue(candidate.value)}"]`;
-  }
-
-  function selectorForAttributes(el) {
-    for (const candidate of attributeCandidates(el)) {
-      const selector = attributeSelector(el, candidate);
-      if (selector.length <= MAX_SELECTOR_LENGTH && isUnique(selector)) return selector;
-    }
-    return null;
-  }
-
-  function selectorForClasses(el) {
-    const classes = stableClasses(el);
-    if (!classes.length) return null;
-    const tag = el.localName;
-    const combos = [classes];
-    for (const cls of classes) combos.push([cls]);
-    for (const combo of combos) {
-      const selector = tag + '.' + combo.map((name) => CSS.escape(name)).join('.');
-      if (selector.length <= MAX_SELECTOR_LENGTH && isUnique(selector)) return selector;
-    }
-    return null;
-  }
-
-  function sameTypeSiblings(el) {
-    const parent = el.parentElement;
-    if (!parent) return false;
-    let count = 0;
-    for (const child of parent.children) {
-      if (child.localName === el.localName && ++count > 1) return true;
-    }
-    return false;
-  }
-
-  function nthOfType(el) {
-    let index = 1;
-    let sibling = el.previousElementSibling;
-    while (sibling) {
-      if (sibling.localName === el.localName) index += 1;
-      sibling = sibling.previousElementSibling;
-    }
-    return index;
-  }
-
-  function structuralSegment(el) {
-    let segment = el.localName;
-    const classes = stableClasses(el).slice(0, 2);
-    if (classes.length) segment += '.' + classes.map((name) => CSS.escape(name)).join('.');
-    if (sameTypeSiblings(el)) segment += `:nth-of-type(${nthOfType(el)})`;
-    return segment;
-  }
-
-  function generateSelector(el) {
-    if (!(el instanceof Element) || !el.isConnected) return null;
-    if (el === document.body || el === document.documentElement) return null;
-
-    const idSelector = selectorForId(el);
-    if (idSelector) return idSelector;
-
-    const attrSelector = selectorForAttributes(el);
-    if (attrSelector) return attrSelector;
-
-    const classSelector = selectorForClasses(el);
-    if (classSelector) return classSelector;
-
-    const parts = [];
-    let node = el;
-    let anchored = false;
-    for (let depth = 0; node && depth < MAX_DEPTH; depth += 1) {
-      if (node === document.body || node === document.documentElement) {
-        parts.unshift(node.localName);
-        anchored = true;
-        break;
-      }
-      if (node !== el) {
-        const ancestorId = selectorForId(node);
-        if (ancestorId) {
-          parts.unshift(ancestorId);
-          anchored = true;
-          break;
-        }
-        const ancestorAttr = selectorForAttributes(node);
-        if (ancestorAttr) {
-          parts.unshift(ancestorAttr);
-          anchored = true;
-          break;
-        }
-      }
-      parts.unshift(structuralSegment(node));
-      node = node.parentElement;
-    }
-
-    if (!anchored || !parts.length) return null;
-    const selector = parts.join(' > ');
-    if (selector.length > MAX_SELECTOR_LENGTH) return null;
-    return isUnique(selector) ? selector : null;
-  }
-
-  function broadPathSelector(el) {
-    const parts = [];
-    let node = el;
-    let anchored = false;
-    let strong = false;
-    for (let depth = 0; node && depth < 16; depth += 1) {
-      if (node !== el) {
-        const anchor = selectorForId(node) || selectorForAttributes(node);
-        if (anchor) {
-          parts.unshift(anchor);
-          anchored = true;
-          strong = true;
-          break;
-        }
-      }
-      const classes = stableClasses(node).slice(0, 2);
-      let segment = node.localName;
-      if (classes.length) {
-        segment += '.' + classes.map((name) => CSS.escape(name)).join('.');
-        strong = true;
-      }
-      if (node !== el && sameTypeSiblings(node)) {
-        segment += `:nth-of-type(${nthOfType(node)})`;
-      }
-      parts.unshift(segment);
-      if (node === document.body || node === document.documentElement) {
-        anchored = true;
-        break;
-      }
-      node = node.parentElement;
-    }
-    if (!anchored || !parts.length || !strong) return null;
-    const selector = parts.join(' > ');
-    return selector.length <= MAX_SELECTOR_LENGTH ? selector : null;
-  }
-
-  function generateBroadSelector(el) {
-    if (!(el instanceof Element) || !el.isConnected) return null;
-    if (el === document.body || el === document.documentElement) return null;
-
-    const candidates = [];
-    const classes = stableClasses(el);
-    if (classes.length) {
-      candidates.push(el.localName + '.' + classes.map((name) => CSS.escape(name)).join('.'));
-      for (const name of classes) {
-        candidates.push(el.localName + '.' + CSS.escape(name));
-      }
-    }
-    for (const candidate of attributeCandidates(el)) {
-      const selector = attributeSelector(el, candidate);
-      if (selector.length <= MAX_SELECTOR_LENGTH) candidates.push(selector);
-    }
-    const path = broadPathSelector(el);
-    if (path) candidates.push(path);
-    const id = selectorForId(el);
-    if (id) candidates.push(id);
-
-    const seen = new Set();
-    let best = null;
-    let fallback = null;
-    for (const selector of candidates) {
-      if (!selector || seen.has(selector) || selector.length > MAX_SELECTOR_LENGTH) continue;
-      seen.add(selector);
-      const count = countMatches(selector);
-      if (count <= 0) continue;
-      if (count > 1) {
-        if (!best || count < best.count) best = { selector, count };
-      } else if (!fallback) {
-        fallback = { selector, count };
-      }
-    }
-    return best || fallback;
-  }
+  const { generateSelector, generateBroadSelector } = IUXX_SELECTOR;
 
   function createPicker(options) {
     const mode = options.mode === 'zap' ? 'zap' : 'block';
@@ -1358,16 +1095,17 @@
     function updateDerivedStyles() {
       if (mode !== 'block') return;
       const value = panelSelector.value.trim();
+      const safeValue = value ? safeCssSelector(value) : '';
       let matchCss = '';
       if (!previewOn && matchState.valid && !matchState.unsafe &&
           matchState.count > 1 && matchState.count <= 200) {
-        matchCss = `${value} { outline: 2px dashed rgba(239, 68, 68, .9) !important; outline-offset: -2px !important; }`;
+        matchCss = `${safeValue} { outline: 2px dashed rgba(239, 68, 68, .9) !important; outline-offset: -2px !important; }`;
       }
       matchStyleEl = setPageStyle(matchStyleEl, matchCss);
 
       let previewCss = '';
       if (previewOn && matchState.valid && !matchState.unsafe && matchState.count > 0) {
-        previewCss = `${value} { display: none !important; }`;
+        previewCss = `${safeValue} { display: none !important; }`;
       }
       previewStyleEl = setPageStyle(previewStyleEl, previewCss);
     }
@@ -1656,17 +1394,12 @@
           path
         }, 2, 2500);
       } catch (error) {
-        console.warn('[IUxx] Background messaging failed; saving the rule directly.', error);
-        try {
-          result = await addRuleDirect({ hostname, selector, preview, scope, path });
-        } catch (directError) {
-          console.warn('[IUxx] Direct rule save failed.', directError);
-          if (destroyed) return;
-          saving = false;
-          showMessage(t('backgroundUnavailable'));
-          refreshPanel();
-          return;
-        }
+        console.warn('[IUxx] Background messaging failed.', error);
+        if (destroyed) return;
+        saving = false;
+        showMessage(t('backgroundUnavailable'));
+        refreshPanel();
+        return;
       }
       if (destroyed) return;
 
@@ -1700,15 +1433,8 @@
           try {
             removed = await sendMessageWithRetry({ type: 'REMOVE_RULE', id: ruleId }, 2, 2000);
           } catch (error) {
-            console.warn('[IUxx] Background remove failed; removing the rule directly.', error);
-          }
-          if (!removed || !removed.ok) {
-            try {
-              removed = await removeRuleDirect(ruleId);
-            } catch (error) {
-              console.warn('[IUxx] Direct rule remove failed.', error);
-              return false;
-            }
+            console.warn('[IUxx] Background remove failed.', error);
+            return false;
           }
           if (!removed || !removed.ok) return false;
           await syncFromStorage();
@@ -1798,16 +1524,25 @@
     }
 
     function undoZap() {
-      const entry = zapped.pop();
+      const entry = zapped[zapped.length - 1];
       if (!entry) return false;
       const { el, parent, next } = entry;
-      if (!parent || !parent.isConnected) return false;
+      if (!parent || !parent.isConnected) {
+        zapped.pop();
+        updateZapHud();
+        if (!zapped.length) restoreScrollUnlock();
+        return false;
+      }
       try {
         if (next && next.parentNode === parent) parent.insertBefore(el, next);
         else parent.appendChild(el);
       } catch {
+        zapped.pop();
+        updateZapHud();
+        if (!zapped.length) restoreScrollUnlock();
         return false;
       }
+      zapped.pop();
       updateZapHud();
       if (!zapped.length) restoreScrollUnlock();
       return true;

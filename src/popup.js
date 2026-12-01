@@ -8,7 +8,7 @@
     rulesForHost,
     isWhitelisted,
     matchingWhitelist,
-    buildRuleText,
+    createRuleRow,
     createUndoBar
   } = IUXX;
 
@@ -240,33 +240,16 @@
   }
 
   function buildRuleRow(rule) {
-    const item = document.createElement('li');
-    item.className = 'rule' + (rule.enabled === false ? ' off' : '');
-
-    const toggleLabel = document.createElement('label');
-    toggleLabel.className = 'rule-toggle';
-    toggleLabel.title = t('ruleEnabledTitle');
-    const toggle = document.createElement('input');
-    toggle.type = 'checkbox';
-    toggle.checked = rule.enabled !== false;
-    toggle.setAttribute('aria-label', t('ruleEnabledTitle'));
-    toggle.addEventListener('change', () => onRuleToggle(rule, toggle));
-    toggleLabel.appendChild(toggle);
-
-    const text = buildRuleText(rule);
-
-    const actions = document.createElement('div');
-    actions.className = 'rule-actions';
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'rule-del';
-    del.textContent = t('delete');
-    del.setAttribute('aria-label', t('deleteRuleAria'));
-    del.addEventListener('click', () => onDeleteRule(rule, del));
-    actions.appendChild(del);
-
-    item.append(toggleLabel, text, actions);
-    return item;
+    return createRuleRow(rule, {
+      rowClass: 'rule',
+      onToggle: onRuleToggle,
+      actions: [{
+        className: 'rule-del',
+        text: t('delete'),
+        ariaLabel: t('deleteRuleAria'),
+        onClick: (button) => onDeleteRule(rule, button)
+      }]
+    });
   }
 
   async function onRuleToggle(rule, checkbox) {
@@ -397,7 +380,7 @@
     try {
       await api.scripting.executeScript({
         target: { tabId: tab.id, frameIds: [0] },
-        files: ['shared.js', 'content.js']
+        files: ['shared.js', 'selector.js', 'content.js']
       });
       return true;
     } catch {

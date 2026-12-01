@@ -5,6 +5,13 @@ const test = require('node:test');
 
 const messageListeners = [];
 let stored = {};
+let sessionStored = {};
+const cssCalls = {
+  inserted: [],
+  removed: [],
+  failInsert: false,
+  failRemove: false
+};
 
 globalThis.browser = {
   storage: {
@@ -23,7 +30,28 @@ globalThis.browser = {
         Object.assign(stored, values);
       }
     },
+    session: {
+      async get(key) {
+        return { [key]: sessionStored[key] };
+      },
+      async set(values) {
+        Object.assign(sessionStored, structuredClone(values));
+      },
+      async remove(key) {
+        delete sessionStored[key];
+      }
+    },
     onChanged: { addListener() {} }
+  },
+  scripting: {
+    async insertCSS(options) {
+      if (cssCalls.failInsert) throw new Error('insert failed');
+      cssCalls.inserted.push(options);
+    },
+    async removeCSS(options) {
+      if (cssCalls.failRemove) throw new Error('remove failed');
+      cssCalls.removed.push(options);
+    }
   },
   runtime: {
     onInstalled: { addListener() {} },
@@ -63,7 +91,7 @@ function seed(whitelist, rules) {
   };
 }
 
-function send(message) {
+function send(message, tabId) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const respond = (value) => {
@@ -72,7 +100,7 @@ function send(message) {
       resolve(value);
     };
     for (const listener of messageListeners) {
-      listener(message, { tab: { id: 1 } }, respond);
+      listener(message, { tab: { id: tabId || 1 } }, respond);
     }
     setTimeout(() => {
       if (!settled) {
@@ -144,4 +172,123 @@ test('updating a rule to a non-whitelisted host succeeds', async () => {
   assert.equal(stored[RULES_KEY].rules[0].host, 'b.com');
   assert.equal(stored[RULES_KEY].rules[0].scope, 'domain');
   assert.equal(stored[RULES_KEY].rules[0].selector, '.promo');
+});
+
+test('a valid empty replace backup clears rules and exceptions', async () => {
+  seed(['example.com'], [baseRule]);
+  const result = await send({
+    type: 'IMPORT_BACKUP',
+    mode: 'replace',
+    data: {
+      format: 'iuxx-backup',
+      version: 2,
+      rules: [],
+      whitelist: [],
+      settings: {}
+    }
+  }, 2);
+  assert.equal(result.ok, true);
+  assert.equal(result.total, 0);
+  assert.deepEqual(Array.from(stored[RULES_KEY].rules), []);
+  assert.deepEqual(Array.from(stored[WHITELIST_KEY]), []);
+});
+
+test('CSS insert and clear use the same per-tab chain', async () => {
+  cssCalls.inserted.length = 0;
+  cssCalls.removed.length = 0;
+  cssCalls.failInsert = false;
+  cssCalls.failRemove = false;
+
+  const first = await send({
+    type: 'APPLY_CSS',
+    token: 'doc-a',
+    css: '.ad { display: none !important; }'
+  }, 101);
+  const cleared = await send({
+    type: 'APPLY_CSS',
+    token: 'doc-a',
+    css: ''
+  }, 101);
+
+  assert.equal(first.ok, true);
+  assert.equal(cleared.ok, true);
+  assert.equal(cssCalls.inserted.length, 1);
+  assert.equal(cssCalls.removed.length, 1);
+  assert.equal(cssCalls.removed[0].css, '.ad { display: none !important; }');
+});
+
+test('a failed CSS removal keeps the old state for a later retry', async () => {
+  cssCalls.inserted.length = 0;
+  cssCalls.removed.length = 0;
+  cssCalls.failInsert = false;
+  cssCalls.failRemove = false;
+
+  const oldCss = '#old { display: none !important; }';
+  const newCss = '#new { display: none !important; }';
+  assert.equal((await send({
+    type: 'APPLY_CSS',
+    token: 'doc-b',
+    css: oldCss
+  }, 102)).ok, true);
+
+  cssCalls.failRemove = true;
+  const failed = await send({
+    type: 'APPLY_CSS',
+    token: 'doc-b',
+    css: newCss
+  }, 102);
+  assert.equal(failed.ok, false);
+  assert.equal(cssCalls.inserted.length, 1);
+
+  cssCalls.failRemove = false;
+  const retried = await send({
+    type: 'APPLY_CSS',
+    token: 'doc-b',
+    css: newCss
+  }, 102);
+  assert.equal(retried.ok, true);
+  assert.equal(cssCalls.removed.length, 1);
+  assert.equal(cssCalls.removed[0].css, oldCss);
+  assert.equal(cssCalls.inserted.length, 2);
+});
+
+test('CSS insertion failure is reported and can be retried', async () => {
+  cssCalls.inserted.length = 0;
+  cssCalls.removed.length = 0;
+  cssCalls.failRemove = false;
+  cssCalls.failInsert = true;
+
+  const message = {
+    type: 'APPLY_CSS',
+    token: 'doc-c',
+    css: '#retry { display: none !important; }'
+  };
+  const failed = await send(message, 103);
+  assert.equal(failed.ok, false);
+
+  cssCalls.failInsert = false;
+  const retried = await send(message, 103);
+  assert.equal(retried.ok, true);
+  assert.equal(cssCalls.inserted.length, 1);
+});
+
+test('a new document token does not try to remove the old document stylesheet', async () => {
+  cssCalls.inserted.length = 0;
+  cssCalls.removed.length = 0;
+  cssCalls.failInsert = false;
+  cssCalls.failRemove = false;
+
+  await send({
+    type: 'APPLY_CSS',
+    token: 'doc-d1',
+    css: '#one { display: none !important; }'
+  }, 104);
+  await send({
+    type: 'APPLY_CSS',
+    token: 'doc-d2',
+    css: '#two { display: none !important; }'
+  }, 104);
+
+  assert.equal(cssCalls.removed.length, 0);
+  assert.equal(cssCalls.inserted.length, 2);
 });

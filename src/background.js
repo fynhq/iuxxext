@@ -7,6 +7,7 @@ const {
   isWhitelisted,
   normalizeDomain,
   normalizeRule,
+  ruleKey,
   normalizeBackup,
   normalizeScope,
   normalizeWhitelist,
@@ -78,11 +79,7 @@ function enqueue(task) {
 }
 
 function sameRule(a, b) {
-  return !!a && !!b &&
-    a.host === b.host &&
-    a.scope === b.scope &&
-    a.path === b.path &&
-    a.selector === b.selector;
+  return !!a && !!b && ruleKey(a) === ruleKey(b);
 }
 
 async function writeRules(rules) {
@@ -107,8 +104,19 @@ async function migrateLegacy() {
 }
 
 function runMigration() {
-  if (!migration) migration = migrateLegacy().catch(() => {});
+  if (!migration) {
+    migration = migrateLegacy().catch((error) => {
+      console.warn('[IUxx] Legacy migration failed.', error);
+    });
+  }
   return migration;
+}
+
+function enqueueWrite(task) {
+  return enqueue(async () => {
+    await runMigration();
+    return task();
+  });
 }
 
 function ensureMenus() {
@@ -175,7 +183,7 @@ async function openPicker(tabId, mode, source) {
   try {
     await api.scripting.executeScript({
       target: { tabId, frameIds: [0] },
-      files: ['shared.js', 'content.js']
+      files: ['shared.js', 'selector.js', 'content.js']
     });
     await api.tabs.sendMessage(tabId, message);
   } catch {
@@ -201,37 +209,37 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'ADD_RULE') {
-    enqueue(() => addRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => addRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
   if (message.type === 'UPDATE_RULE') {
-    enqueue(() => updateRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => updateRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
   if (message.type === 'REMOVE_RULE') {
-    enqueue(() => removeRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => removeRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
   if (message.type === 'RESTORE_RULE') {
-    enqueue(() => restoreRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => restoreRule(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
   if (message.type === 'SET_RULE_ENABLED') {
-    enqueue(() => setRuleEnabled(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => setRuleEnabled(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
   if (message.type === 'SET_WHITELIST') {
-    enqueue(() => setWhitelist(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => setWhitelist(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
   if (message.type === 'IMPORT_BACKUP') {
-    enqueue(() => importBackup(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    enqueueWrite(() => importBackup(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
@@ -378,15 +386,13 @@ async function importBackup(message) {
   const rules = mode === 'replace' ? [] : store.rules.slice();
   const whitelist = mode === 'replace' ? [] : store.whitelist.slice();
   const existingIds = new Set(rules.map((rule) => rule.id));
-  const existingKeys = new Set(rules.map((rule) => (
-    `${rule.host}\u0000${rule.scope}\u0000${rule.path}\u0000${rule.selector}`
-  )));
+  const existingKeys = new Set(rules.map(ruleKey));
 
   let added = 0;
   let skipped = 0;
   for (const source of parsed.rules) {
     const rule = { ...source };
-    const key = `${rule.host}\u0000${rule.scope}\u0000${rule.path}\u0000${rule.selector}`;
+    const key = ruleKey(rule);
     if (existingKeys.has(key)) {
       skipped += 1;
       continue;
@@ -429,8 +435,15 @@ function applyCssToTab(tabId, token, css) {
   if (typeof tabId !== 'number') return Promise.resolve(false);
   const previous = cssChains.get(tabId) || Promise.resolve();
   const run = previous.then(async () => {
-    const state = await loadCssState(tabId);
+    let state = await loadCssState(tabId);
     if (state.token === token && state.css === css) return true;
+
+    if (state.token !== token) {
+      // User sheets belong to the document that inserted them. A new content
+      // token means the old document is gone, so its sheet no longer applies.
+      await rememberCssState(tabId, { token, css: '' });
+      state = { token, css: '' };
+    }
 
     if (state.css) {
       try {
@@ -440,14 +453,12 @@ function applyCssToTab(tabId, token, css) {
           origin: 'USER'
         });
       } catch {
+        return false;
       }
       await rememberCssState(tabId, { token, css: '' });
     }
 
-    if (!css) {
-      await rememberCssState(tabId, { token, css: '' });
-      return true;
-    }
+    if (!css) return true;
 
     try {
       await api.scripting.insertCSS({

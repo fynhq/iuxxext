@@ -40,7 +40,7 @@
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
     const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    if (!host || host.length > 253) return '';
+    if (!host || host.length > 253 || host === '*' || /[*\s]/.test(host)) return '';
     return host;
   }
 
@@ -268,13 +268,31 @@
     if (Array.isArray(payload)) payload = { rules: payload };
     if (!payload || typeof payload !== 'object') throw new Error('invalid backup');
 
+    if ('format' in payload || 'version' in payload) {
+      if (payload.format !== BACKUP_FORMAT ||
+          !Number.isInteger(payload.version) ||
+          payload.version < 1 ||
+          payload.version > BACKUP_VERSION) {
+        throw new Error('unsupported backup');
+      }
+    }
+
     let rules = [];
     if (Array.isArray(payload.rules)) {
+      const ids = new Set();
+      const keys = new Set();
       for (const item of payload.rules) {
-        const rule = normalizeRule(item);
-        if (rule) rules.push(rule);
+        let rule = normalizeRule(item);
+        if (!rule) continue;
+        if (ids.has(rule.id)) {
+          rule = { ...rule, id: makeId('rule') };
+        }
+        const key = ruleKey(rule);
+        if (keys.has(key)) continue;
+        ids.add(rule.id);
+        keys.add(key);
+        rules.push(rule);
       }
-      rules = dedupeRules(rules);
     } else if (payload.rules === undefined &&
         !('format' in payload) && !('version' in payload) &&
         !('whitelist' in payload) && !('settings' in payload)) {
@@ -337,6 +355,13 @@
     return out;
   }
 
+  const PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter)(?![\w-])/i;
+
+  function safeCssSelector(selector) {
+    if (PSEUDO_ELEMENT.test(selector)) return selector;
+    return `:is(${selector}):not(html):not(body):not(iuxx-picker-host):not(iuxx-toast-host)`;
+  }
+
   function buildCss(selectors) {
     const seen = new Set();
     const lines = [];
@@ -344,7 +369,7 @@
       const value = typeof selector === 'string' ? selector.trim() : '';
       if (!value || seen.has(value) || !selectorIsStorable(value)) continue;
       seen.add(value);
-      lines.push(`${value} { display: none !important; }`);
+      lines.push(`${safeCssSelector(value)} { display: none !important; }`);
     }
     return lines.join('\n');
   }
@@ -454,6 +479,42 @@
     return text;
   }
 
+  function createRuleRow(rule, options) {
+    const opts = options || {};
+    const row = document.createElement('li');
+    row.className = (opts.rowClass || 'rule-row') + (rule.enabled === false ? ' off' : '');
+
+    const toggleLabel = document.createElement('label');
+    toggleLabel.className = 'rule-toggle';
+    toggleLabel.title = t('ruleEnabledTitle');
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.checked = rule.enabled !== false;
+    toggle.setAttribute('aria-label', t('ruleEnabledTitle'));
+    toggle.addEventListener('change', () => opts.onToggle(rule, toggle));
+    toggleLabel.appendChild(toggle);
+
+    const actions = document.createElement('div');
+    actions.className = 'rule-actions';
+    for (const action of opts.actions || []) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = action.className || 'rule-act';
+      button.textContent = action.text || '';
+      if (action.ariaLabel) button.setAttribute('aria-label', action.ariaLabel);
+      for (const [name, value] of Object.entries(action.dataset || {})) {
+        button.dataset[name] = value;
+      }
+      if (typeof action.onClick === 'function') {
+        button.addEventListener('click', () => action.onClick(button));
+      }
+      actions.appendChild(button);
+    }
+
+    row.append(toggleLabel, buildRuleText(rule), actions);
+    return row;
+  }
+
   function createUndoBar(options) {
     const { bar, text, button } = options;
     const duration = options.duration || 8000;
@@ -545,6 +606,7 @@
     normalizePath,
     normalizeScope,
     normalizeRule,
+    ruleKey,
     normalizeLegacyRules,
     normalizeRulesPayload,
     normalizeWhitelist,
@@ -562,6 +624,7 @@
     rulesForHost,
     activeRulesForPage,
     selectorsForPage,
+    safeCssSelector,
     buildCss,
     countAnchorRules,
     matchingWhitelist,
@@ -571,6 +634,7 @@
     describeElement,
     ruleScopeLabel,
     buildRuleText,
+    createRuleRow,
     createUndoBar,
     t,
     applyI18n

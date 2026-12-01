@@ -73,6 +73,8 @@ test('normalizeDomain handles URLs, wildcards, and invalid input', () => {
   assert.equal(normalizeDomain(' Example.COM. '), 'example.com');
   assert.equal(normalizeDomain('ftp://example.com'), '');
   assert.equal(normalizeDomain(''), '');
+  assert.equal(normalizeDomain('*'), '');
+  assert.equal(normalizeDomain('https://*.example.com/path'), '');
 });
 
 test('normalizePath handles URLs, wildcards, and root paths', () => {
@@ -156,6 +158,29 @@ test('legacy rules and backup payloads are normalized', () => {
   assert.deepEqual(backup.whitelist, ['example.com']);
   assert.equal(backup.settings.keepPickerOpen, true);
   assert.throws(() => normalizeBackup({ format: 'iuxx-backup', rules: 'nope' }));
+  assert.throws(() => normalizeBackup({
+    format: 'other-backup',
+    version: 2,
+    rules: []
+  }));
+  assert.throws(() => normalizeBackup({
+    format: 'iuxx-backup',
+    version: 999,
+    rules: []
+  }));
+});
+
+test('backup import keeps distinct rules that reuse an id', () => {
+  const backup = normalizeBackup({
+    format: 'iuxx-backup',
+    version: 2,
+    rules: [
+      { id: 'same', host: 'example.com', selector: '.ad' },
+      { id: 'same', host: 'example.com', selector: '.promo' }
+    ]
+  });
+  assert.equal(backup.rules.length, 2);
+  assert.equal(new Set(backup.rules.map((rule) => rule.id)).size, 2);
 });
 
 test('selector safety checks basic CSS syntax', () => {
@@ -165,9 +190,17 @@ test('selector safety checks basic CSS syntax', () => {
   assert.equal(selectorIsStorable('a\nb'), false);
 });
 
-test('buildCss deduplicates selectors and skips unsafe input', () => {
+test('buildCss deduplicates selectors and constrains the matched element', () => {
+  const suffix = ':not(html):not(body):not(iuxx-picker-host):not(iuxx-toast-host)';
   const css = buildCss(['.ad', '.ad', '.promo {', '.cookie']);
-  assert.equal(css, '.ad { display: none !important; }\n.cookie { display: none !important; }');
+  assert.equal(
+    css,
+    `:is(.ad)${suffix} { display: none !important; }\n:is(.cookie)${suffix} { display: none !important; }`
+  );
+  assert.equal(
+    buildCss(['.ad::before']),
+    '.ad::before { display: none !important; }'
+  );
 });
 
 test('anchor limits count rules per host and global separately', () => {

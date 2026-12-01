@@ -11,7 +11,7 @@
     normalizeBackup,
     selectorIsStorable,
     selectorTargetsRoot,
-    buildRuleText,
+    createRuleRow,
     createUndoBar,
     SETTINGS_KEY
   } = IUXX;
@@ -391,10 +391,6 @@
       const details = document.createElement('details');
       details.className = 'domain-group';
       details.open = search ? true : expandedHosts.has(group.host);
-      details.addEventListener('toggle', () => {
-        if (details.open) expandedHosts.add(group.host);
-        else expandedHosts.delete(group.host);
-      });
 
       const head = document.createElement('summary');
       head.className = 'domain-head';
@@ -421,8 +417,21 @@
       body.className = 'domain-body';
       const list = document.createElement('ul');
       list.className = 'rule-list';
-      for (const rule of group.rules) list.appendChild(buildRuleRow(rule));
+      const fillList = () => {
+        if (list.childElementCount) return;
+        for (const rule of group.rules) list.appendChild(buildRuleRow(rule));
+      };
       body.appendChild(list);
+
+      details.addEventListener('toggle', () => {
+        if (details.open) {
+          expandedHosts.add(group.host);
+          fillList();
+        } else {
+          expandedHosts.delete(group.host);
+        }
+      });
+      if (details.open) fillList();
 
       details.append(head, body);
       els.rulesRoot.appendChild(details);
@@ -443,50 +452,25 @@
   }
 
   function buildRuleRow(rule) {
-    const row = document.createElement('li');
-    row.className = 'rule-row' + (rule.enabled === false ? ' off' : '');
-
-    const toggleLabel = document.createElement('label');
-    toggleLabel.className = 'rule-toggle';
-    toggleLabel.title = t('ruleEnabledTitle');
-    const toggle = document.createElement('input');
-    toggle.type = 'checkbox';
-    toggle.checked = rule.enabled !== false;
-    toggle.setAttribute('aria-label', t('ruleEnabledTitle'));
-    toggle.addEventListener('change', () => onRuleToggle(rule, toggle));
-    toggleLabel.appendChild(toggle);
-
-    const text = buildRuleText(rule);
-
-    const actions = document.createElement('div');
-    actions.className = 'rule-actions';
-
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'rule-act';
-    edit.textContent = t('edit');
-    edit.dataset.action = 'edit';
-    edit.dataset.ruleId = rule.id;
-    edit.setAttribute('aria-label', t('editRuleAria'));
-
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'rule-act';
-    copy.textContent = t('copySelector');
-    copy.dataset.action = 'copy';
-    copy.dataset.ruleId = rule.id;
-
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'rule-act danger';
-    del.textContent = t('delete');
-    del.dataset.action = 'delete';
-    del.dataset.ruleId = rule.id;
-    del.setAttribute('aria-label', t('deleteRuleAria'));
-
-    actions.append(edit, copy, del);
-    row.append(toggleLabel, text, actions);
-    return row;
+    return createRuleRow(rule, {
+      rowClass: 'rule-row',
+      onToggle: onRuleToggle,
+      actions: [{
+        className: 'rule-act',
+        text: t('edit'),
+        ariaLabel: t('editRuleAria'),
+        dataset: { action: 'edit', ruleId: rule.id }
+      }, {
+        className: 'rule-act',
+        text: t('copySelector'),
+        dataset: { action: 'copy', ruleId: rule.id }
+      }, {
+        className: 'rule-act danger',
+        text: t('delete'),
+        ariaLabel: t('deleteRuleAria'),
+        dataset: { action: 'delete', ruleId: rule.id }
+      }]
+    });
   }
 
   function findRule(id) {
@@ -759,20 +743,27 @@
     }
 
     let parsed;
+    let json;
     try {
       const text = await file.text();
-      const json = JSON.parse(text);
+      json = JSON.parse(text);
       parsed = normalizeBackup(json);
     } catch {
       setStatus(els.backupStatus, t('importInvalid'), true);
       return;
     }
-    if (!parsed.rules.length && !parsed.whitelist.length) {
+    const mode = els.importMode.value === 'replace' ? 'replace' : 'merge';
+    const hasSettings = Object.keys(parsed.settings).length > 0;
+    const replaceEmpty = mode === 'replace' &&
+      parsed.rules.length === 0 &&
+      parsed.whitelist.length === 0 &&
+      !Array.isArray(json) &&
+      json &&
+      json.format === IUXX.BACKUP_FORMAT;
+    if (!parsed.rules.length && !parsed.whitelist.length && !hasSettings && !replaceEmpty) {
       setStatus(els.backupStatus, t('importNothing'), true);
       return;
     }
-
-    const mode = els.importMode.value === 'replace' ? 'replace' : 'merge';
     if (mode === 'replace' && !window.confirm(t('importReplaceConfirm'))) return;
 
     importBusy = true;

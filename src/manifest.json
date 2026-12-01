@@ -67,6 +67,7 @@
       ],
       "js": [
         "shared.js",
+        "selector.js",
         "content.js"
       ],
       "run_at": "document_start",
