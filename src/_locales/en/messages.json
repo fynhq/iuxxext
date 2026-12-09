@@ -227,6 +227,9 @@
   "cancel": {
     "message": "Cancel"
   },
+  "closeDialog": {
+    "message": "Close"
+  },
   "edit": {
     "message": "Edit"
   },

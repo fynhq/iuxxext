@@ -192,10 +192,6 @@ main {
   line-height: 1.55;
 }
 
-#rule-card {
-  scroll-margin-top: 76px;
-}
-
 .card h2 {
   margin: 0;
   font-size: 15px;
@@ -434,59 +430,90 @@ main {
   flex: 1;
 }
 
-.card.details-card {
-  padding: 0;
+.rules-toolbar .rule-add {
+  flex: none;
+  white-space: nowrap;
 }
 
-.details-card > summary {
+.rule-dialog {
+  width: min(520px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+
+.rule-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rule-dialog[open] {
+    animation: dialog-in 0.16s ease;
+  }
+
+  .rule-dialog[open]::backdrop {
+    animation: backdrop-in 0.16s ease;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.rule-dialog .rule-form {
+  padding: 18px 20px 20px;
+}
+
+.dialog-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 16px 18px;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dialog-head h2 {
   margin: 0;
-  list-style: none;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.dialog-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
   cursor: pointer;
-  user-select: none;
 }
 
-.details-card > summary::-webkit-details-marker {
-  display: none;
+.dialog-close:hover {
+  background: var(--bg-soft);
+  color: var(--text);
 }
 
-.details-card > summary::marker {
-  content: '';
-}
-
-.details-card > summary h2 {
-  margin: 0;
-}
-
-.details-card > summary:focus-visible {
+.dialog-close:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.details-card[open] > summary {
-  border-bottom: 1px solid var(--line);
-}
-
-.details-card .chevron {
-  flex: none;
-  margin-left: auto;
-  width: 8px;
-  height: 8px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(45deg);
-  transition: transform 0.15s ease;
-}
-
-.details-card[open] .chevron {
-  transform: rotate(-135deg);
-}
-
-.details-body {
-  padding: 14px 18px 16px;
+  outline-offset: 1px;
 }
 
 .search-count {
@@ -878,10 +905,6 @@ main {
     min-height: 44px;
   }
 
-  .details-card > summary {
-    min-height: 44px;
-  }
-
   .wl-form input,
   .wl-form button {
     min-height: 44px;
@@ -956,14 +979,6 @@ main {
 
   .card.card-compact {
     padding: 14px 16px;
-  }
-
-  .details-card > summary {
-    padding: 14px 16px;
-  }
-
-  .details-body {
-    padding: 12px 16px 14px;
   }
 
   .field-row {

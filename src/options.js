@@ -40,7 +40,7 @@
     searchCount: document.getElementById('search-count'),
     keepOpen: document.getElementById('keep-open'),
     behaviorStatus: document.getElementById('behavior-status'),
-    ruleCard: document.getElementById('rule-card'),
+    ruleDialog: document.getElementById('rule-dialog'),
     ruleForm: document.getElementById('rule-form'),
     ruleFormTitle: document.getElementById('rule-form-title'),
     ruleHost: document.getElementById('rule-host'),
@@ -50,6 +50,8 @@
     rulePreview: document.getElementById('rule-preview'),
     ruleSubmit: document.getElementById('rule-submit'),
     ruleCancel: document.getElementById('rule-cancel'),
+    ruleAddBtn: document.getElementById('rule-add'),
+    ruleClose: document.getElementById('rule-close'),
     ruleError: document.getElementById('rule-error'),
     exportBtn: document.getElementById('export-btn'),
     importBtn: document.getElementById('import-btn'),
@@ -179,6 +181,11 @@
     els.keepOpen.addEventListener('change', onKeepOpenChange);
     els.ruleForm.addEventListener('submit', onRuleSubmit);
     els.ruleCancel.addEventListener('click', resetRuleForm);
+    els.ruleAddBtn.addEventListener('click', openAddRuleFormHandler);
+    els.ruleClose.addEventListener('click', resetRuleForm);
+    els.ruleDialog.addEventListener('click', onRuleDialogClick);
+    els.ruleDialog.addEventListener('cancel', resetRuleForm);
+    els.ruleDialog.addEventListener('close', onRuleDialogClose);
     els.ruleScope.addEventListener('change', updateFormForScope);
     els.search.addEventListener('input', () => {
       search = els.search.value.trim().toLowerCase();
@@ -577,12 +584,16 @@
     els.rulePreview.value = rule.preview || '';
     els.ruleFormTitle.textContent = t('editRuleHeading');
     els.ruleSubmit.textContent = t('saveRuleButton');
-    els.ruleCancel.hidden = false;
     updateFormForScope();
     showRuleError('');
-    els.ruleCard.open = true;
-    els.ruleCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!els.ruleDialog.open) els.ruleDialog.showModal();
     els.ruleSelector.focus();
+  }
+
+  function openAddRuleFormHandler() {
+    resetRuleForm();
+    if (!els.ruleDialog.open) els.ruleDialog.showModal();
+    els.ruleHost.focus();
   }
 
   function resetRuleForm() {
@@ -592,10 +603,17 @@
     els.ruleHost.disabled = false;
     els.ruleFormTitle.textContent = t('addRuleHeading');
     els.ruleSubmit.textContent = t('addRuleButton');
-    els.ruleCancel.hidden = true;
     showRuleError('');
     updateFormForScope();
-    els.ruleCard.open = false;
+    if (els.ruleDialog.open) els.ruleDialog.close();
+  }
+
+  function onRuleDialogClick(event) {
+    if (event.target === els.ruleDialog) resetRuleForm();
+  }
+
+  function onRuleDialogClose() {
+    if (editingId !== null) resetRuleForm();
   }
 
   function validateSelector(selector) {

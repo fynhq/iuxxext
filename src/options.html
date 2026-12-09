@@ -31,55 +31,11 @@
 
   <main>
     <section id="panel-rules" class="panel" role="tabpanel" aria-labelledby="tab-rules">
-      <details id="rule-card" class="card details-card">
-        <summary class="card-head">
-          <h2 id="rule-form-title" data-i18n="addRuleHeading">Add rule</h2>
-          <span class="chevron" aria-hidden="true"></span>
-        </summary>
-        <div class="details-body">
-          <form id="rule-form" class="rule-form">
-            <div class="field-row">
-              <div class="field">
-                <label for="rule-host" data-i18n="ruleHostLabel">Site</label>
-                <input id="rule-host" type="text" placeholder="example.com" data-i18n-placeholder="ruleHostPlaceholder" autocomplete="off" spellcheck="false">
-              </div>
-              <div class="field">
-                <label for="rule-scope" data-i18n="ruleScopeLabel">Scope</label>
-                <select id="rule-scope">
-                  <option value="host" data-i18n="scopeHost">This host</option>
-                  <option value="domain" data-i18n="scopeDomain">Host + subdomains</option>
-                  <option value="global" data-i18n="scopeGlobal">All sites</option>
-                </select>
-              </div>
-            </div>
-            <div class="field">
-              <label for="rule-selector" data-i18n="ruleSelectorLabel">Selector</label>
-              <input id="rule-selector" type="text" placeholder=".ad-banner" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="rule-path" data-i18n="rulePathLabel">Path prefix</label>
-                <input id="rule-path" type="text" placeholder="/watch" autocomplete="off" spellcheck="false">
-              </div>
-              <div class="field">
-                <label for="rule-preview" data-i18n="rulePreviewLabel">Label</label>
-                <input id="rule-preview" type="text" placeholder="Promo banner" data-i18n-placeholder="rulePreviewPlaceholder" autocomplete="off">
-              </div>
-            </div>
-            <p class="field-hint" data-i18n="ruleFormHint">Limits to this path and its subpaths.</p>
-            <div class="form-actions">
-              <button id="rule-submit" class="primary" type="submit" data-i18n="addRuleButton">Add</button>
-              <button id="rule-cancel" class="ghost" type="button" data-i18n="cancel" hidden>Cancel</button>
-            </div>
-            <p id="rule-error" class="form-error hidden" role="alert"></p>
-          </form>
-        </div>
-      </details>
-
       <section class="card rules-card">
         <div class="rules-toolbar">
           <input id="rule-search" type="search" placeholder="Search rules" data-i18n-placeholder="ruleSearchPlaceholder" autocomplete="off" aria-label="Search rules" data-i18n-aria-label="ruleSearchAria">
           <span id="search-count" class="search-count"></span>
+          <button id="rule-add" class="primary rule-add" type="button" data-i18n="addRuleHeading">Add rule</button>
         </div>
         <p id="limit-warning" class="limit-warning hidden"></p>
         <p id="rules-status" class="status" role="status"></p>
@@ -130,6 +86,49 @@
       </section>
     </section>
   </main>
+
+  <dialog id="rule-dialog" class="rule-dialog" aria-labelledby="rule-form-title">
+    <form id="rule-form" class="rule-form">
+      <div class="dialog-head">
+        <h2 id="rule-form-title" data-i18n="addRuleHeading">Add rule</h2>
+        <button id="rule-close" class="dialog-close" type="button" aria-label="Close" data-i18n-aria-label="closeDialog">&times;</button>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="rule-host" data-i18n="ruleHostLabel">Site</label>
+          <input id="rule-host" type="text" placeholder="example.com" data-i18n-placeholder="ruleHostPlaceholder" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="rule-scope" data-i18n="ruleScopeLabel">Scope</label>
+          <select id="rule-scope">
+            <option value="host" data-i18n="scopeHost">This host</option>
+            <option value="domain" data-i18n="scopeDomain">Host + subdomains</option>
+            <option value="global" data-i18n="scopeGlobal">All sites</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="rule-selector" data-i18n="ruleSelectorLabel">Selector</label>
+        <input id="rule-selector" type="text" placeholder=".ad-banner" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="rule-path" data-i18n="rulePathLabel">Path prefix</label>
+          <input id="rule-path" type="text" placeholder="/watch" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="rule-preview" data-i18n="rulePreviewLabel">Label</label>
+          <input id="rule-preview" type="text" placeholder="Promo banner" data-i18n-placeholder="rulePreviewPlaceholder" autocomplete="off">
+        </div>
+      </div>
+      <p class="field-hint" data-i18n="ruleFormHint">Limits to this path and its subpaths.</p>
+      <div class="form-actions">
+        <button id="rule-submit" class="primary" type="submit" data-i18n="addRuleButton">Add</button>
+        <button id="rule-cancel" class="ghost" type="button" data-i18n="cancel">Cancel</button>
+      </div>
+      <p id="rule-error" class="form-error hidden" role="alert"></p>
+    </form>
+  </dialog>
 
   <footer class="page-foot">
     <a id="project-link" class="foot-link" href="https://github.com/fynhq/iuxxext" target="_blank" rel="noopener noreferrer"><span id="app-version"></span></a>
