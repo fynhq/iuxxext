@@ -406,15 +406,35 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
+          # Only the highest published version may claim the "Latest" badge.
+          LATEST_TAG=""
+          while IFS= read -r candidate; do
+            if [ "$candidate" = "$TAG" ]; then
+              LATEST_TAG="$TAG"
+              break
+            fi
+            if gh release view "$candidate" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx 'false'; then
+              LATEST_TAG="$candidate"
+              break
+            fi
+          done < <(git tag --list 'v*' --sort=-v:refname)
+          if [ "$TAG" = "$LATEST_TAG" ]; then
+            LATEST_FLAG="--latest"
+          else
+            LATEST_FLAG="--latest=false"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber
             if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
-              gh release edit "$TAG" --draft=false
+              gh release edit "$TAG" --draft=false $LATEST_FLAG
               echo "Published draft release $TAG."
+            else
+              gh release edit "$TAG" $LATEST_FLAG
             fi
           else
             gh release create "$TAG" release/* \
               --title "IUxx $TAG" \
               --generate-notes \
-              --verify-tag
+              --verify-tag \
+              $LATEST_FLAG
           fi
