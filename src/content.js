@@ -638,6 +638,9 @@
     }
     .panel-mini-btn:hover:not(:disabled) { background: var(--iu-hover); }
     .panel-mini-btn.active { background: var(--iu-primary); border-color: var(--iu-primary); color: #fff; }
+    .panel-mini-btn.active:hover:not(:disabled) {
+      background: var(--iu-primary-hover); border-color: var(--iu-primary-hover); color: #fff;
+    }
     .panel-mini-btn:disabled { opacity: .4; cursor: default; }
     .panel-mini-btn[hidden] { display: none; }
     .panel-select {
