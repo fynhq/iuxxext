@@ -100,9 +100,22 @@
     }
 
     ready = true;
-    els.content.classList.remove('hidden');
     els.hostname.textContent = hostname;
+
+    const cached = IUXX.readUiCache();
+    if (cached) {
+      applyStore(cached);
+      els.content.classList.remove('hidden');
+      render();
+    } else {
+      els.count.textContent = '';
+      els.empty.textContent = t('loading');
+      els.empty.classList.remove('hidden');
+      els.content.classList.remove('hidden');
+    }
+
     await loadState();
+    els.content.classList.remove('hidden');
     render();
     await refreshAccess();
   }
@@ -162,25 +175,23 @@
     }, 60);
   }
 
+  function applyStore(store) {
+    const related = rulesForHost(store.rules, hostname);
+    state = {
+      rules: related,
+      whitelisted: isWhitelisted(hostname, store.whitelist),
+      whitelistEntry: matchingWhitelist(hostname, store.whitelist),
+      anchorRules: store.rules.filter((rule) => rule.scope !== 'global' && rule.host === hostname).length,
+      totalRules: store.rules.length
+    };
+  }
+
   async function loadState() {
     try {
       const store = await readStore();
-      const related = rulesForHost(store.rules, hostname);
-      state = {
-        rules: related,
-        whitelisted: isWhitelisted(hostname, store.whitelist),
-        whitelistEntry: matchingWhitelist(hostname, store.whitelist),
-        anchorRules: store.rules.filter((rule) => rule.scope !== 'global' && rule.host === hostname).length,
-        totalRules: store.rules.length
-      };
+      applyStore(store);
+      IUXX.writeUiCache(store);
     } catch {
-      state = {
-        rules: [],
-        whitelisted: false,
-        whitelistEntry: '',
-        anchorRules: 0,
-        totalRules: 0
-      };
     }
   }
 
@@ -192,6 +203,7 @@
 
     els.toggle.checked = !state.whitelisted;
     els.count.textContent = String(rules.length);
+    els.empty.textContent = t('rulesEmptySite');
     els.empty.classList.toggle('hidden', rules.length > 0);
     els.pick.disabled = state.whitelisted || !access.scriptReady;
     els.zap.disabled = !access.scriptReady;

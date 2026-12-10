@@ -18,11 +18,11 @@
   <nav id="tabs" class="tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="tabsAria">
     <button id="tab-rules" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-rules" data-tab="rules">
       <span data-i18n="allRulesHeading">Rules</span>
-      <span id="rules-count" class="badge">0</span>
+      <span id="rules-count" class="badge"></span>
     </button>
     <button id="tab-exceptions" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-exceptions" tabindex="-1" data-tab="exceptions">
       <span data-i18n="whitelistHeading">Exceptions</span>
-      <span id="whitelist-count" class="badge">0</span>
+      <span id="whitelist-count" class="badge"></span>
     </button>
     <button id="tab-general" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-general" tabindex="-1" data-tab="general">
       <span data-i18n="generalHeading">General</span>
@@ -40,7 +40,7 @@
         <p id="limit-warning" class="limit-warning hidden"></p>
         <p id="rules-status" class="status" role="status"></p>
         <div id="rules-root" class="rules-root"></div>
-        <p id="rules-empty" class="empty" data-i18n="rulesEmpty">No rules yet.</p>
+        <p id="rules-empty" class="empty hidden" data-i18n="rulesEmpty">No rules yet.</p>
       </section>
     </section>
 
@@ -70,9 +70,9 @@
           <label class="setting-label" for="default-scope" data-i18n="defaultScopeLabel">Default scope</label>
           <select id="default-scope" class="select">
             <option value="current" data-i18n="scopeCurrent">Current domain</option>
+            <option value="current-sub" data-i18n="scopeCurrentSub">Current domain + subdomains</option>
             <option value="base" data-i18n="scopeBase">Base domain</option>
             <option value="base-sub" data-i18n="scopeRoot">Base domain + subdomains</option>
-            <option value="current-sub" data-i18n="scopeCurrentSub">Current domain + subdomains</option>
             <option value="global" data-i18n="scopeGlobal">All sites</option>
           </select>
         </div>

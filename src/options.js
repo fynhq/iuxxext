@@ -102,6 +102,16 @@
     initTabs();
     bindEvents();
     api.storage.onChanged.addListener(onStorageChanged);
+
+    const cached = IUXX.readUiCache();
+    if (cached) {
+      store = cached;
+      render();
+    } else {
+      els.rulesEmpty.textContent = t('loading');
+      els.rulesEmpty.classList.remove('hidden');
+    }
+
     await Promise.all([load(), loadSettings()]);
     render();
     updateFormForScope();
@@ -228,8 +238,8 @@
   async function load() {
     try {
       store = await readStore();
+      IUXX.writeUiCache(store);
     } catch {
-      store = { rules: [], whitelist: [] };
     }
   }
 

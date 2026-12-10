@@ -5,6 +5,22 @@ const test = require('node:test');
 
 let stored = {};
 
+const lsData = new Map();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem(key) {
+      return lsData.has(key) ? lsData.get(key) : null;
+    },
+    setItem(key, value) {
+      lsData.set(key, String(value));
+    },
+    removeItem(key) {
+      lsData.delete(key);
+    }
+  }
+});
+
 globalThis.browser = {
   storage: {
     local: {
@@ -54,6 +70,8 @@ const {
   isWhitelisted,
   readStore,
   readSettings,
+  readUiCache,
+  writeUiCache,
   buildCss,
   looksHashedClass,
   looksDynamicId,
@@ -255,6 +273,32 @@ test('readStore and readSettings normalize storage values', async () => {
 
   stored = { [SETTINGS_KEY]: { defaultScope: 'nope' } };
   assert.deepEqual(await readSettings(), { keepPickerOpen: false, defaultScope: 'current' });
+});
+
+test('UI cache round-trips the store and normalizes values', () => {
+  writeUiCache({
+    rules: [{ host: 'Example.com', scope: 'host', selector: '.ad', preview: ' Ad ' }],
+    whitelist: ['Example.com']
+  });
+  const cached = readUiCache();
+  assert.equal(cached.rules.length, 1);
+  assert.equal(cached.rules[0].host, 'example.com');
+  assert.equal(cached.rules[0].preview, 'Ad');
+  assert.deepEqual(cached.whitelist, ['example.com']);
+
+  writeUiCache({ rules: [], whitelist: [] });
+  const cleared = readUiCache();
+  assert.equal(cleared.rules.length, 0);
+  assert.deepEqual(cleared.whitelist, []);
+});
+
+test('UI cache ignores corrupted or foreign payloads', () => {
+  localStorage.setItem('iuxx.ui-cache.v2', '{not json');
+  assert.equal(readUiCache(), null);
+  localStorage.setItem('iuxx.ui-cache.v2', JSON.stringify({ key: 'other', rules: [] }));
+  assert.equal(readUiCache(), null);
+  localStorage.setItem('iuxx.ui-cache.v2', JSON.stringify({ key: 'iuxx.ui-cache.v2' }));
+  assert.equal(readUiCache(), null);
 });
 
 test('selector heuristics ignore volatile ids and classes', () => {

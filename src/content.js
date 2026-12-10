@@ -780,6 +780,8 @@
     let panelWarning = null;
     let shrinkBtn = null;
     let growBtn = null;
+    let prevElementBtn = null;
+    let nextElementBtn = null;
     let reselectBtn = null;
     let exitBtn = null;
     let closeBtn = null;
@@ -904,6 +906,16 @@
       growBtn.className = 'pbtn';
       growBtn.textContent = t('growRange');
       growBtn.title = t('growRangeTitle');
+      prevElementBtn = document.createElement('button');
+      prevElementBtn.type = 'button';
+      prevElementBtn.className = 'pbtn';
+      prevElementBtn.textContent = t('prevElement');
+      prevElementBtn.title = t('prevElementTitle');
+      nextElementBtn = document.createElement('button');
+      nextElementBtn.type = 'button';
+      nextElementBtn.className = 'pbtn';
+      nextElementBtn.textContent = t('nextElement');
+      nextElementBtn.title = t('nextElementTitle');
       reselectBtn = document.createElement('button');
       reselectBtn.type = 'button';
       reselectBtn.className = 'pbtn';
@@ -918,7 +930,7 @@
       confirmBtn.className = 'pbtn primary';
       confirmBtn.textContent = t('block');
       confirmBtn.title = t('blockTitle');
-      panelActions.append(exitBtn, shrinkBtn, growBtn, reselectBtn, confirmBtn);
+      panelActions.append(exitBtn, shrinkBtn, growBtn, prevElementBtn, nextElementBtn, reselectBtn, confirmBtn);
 
       panelMsg = document.createElement('div');
       panelMsg.className = 'panel-msg';
@@ -1196,6 +1208,8 @@
       const parent = el.parentElement;
       shrinkBtn.disabled = saving || !selection || selection.length <= 1;
       growBtn.disabled = saving || !parent || parent === document.body || parent === document.documentElement;
+      prevElementBtn.disabled = saving;
+      nextElementBtn.disabled = saving;
       reselectBtn.disabled = saving;
       confirmBtn.disabled = saving || !matchState.valid || matchState.unsafe || matchState.count === 0;
       confirmBtn.textContent = saving ? t('blocking') : t('block');
@@ -1366,16 +1380,50 @@
       return node;
     }
 
-    function shiftRange(direction) {
+    function climbToBlock(el) {
+      let node = el;
+      while (node && node.parentElement &&
+             node.parentElement !== document.body &&
+             node.parentElement !== document.documentElement) {
+        const display = getComputedStyle(node).display;
+        if (display !== 'inline' && display !== 'contents') break;
+        node = node.parentElement;
+      }
+      return node;
+    }
+
+    function pageNeighbor(direction) {
+      const el = currentElement();
+      if (!el || !el.isConnected) return null;
+      const rect = el.getBoundingClientRect();
+      const x = Math.min(Math.max(rect.left + rect.width / 2, 6), window.innerWidth - 6);
+      const step = 12;
+      let y = direction < 0 ? rect.top - 4 : rect.bottom + 4;
+      const end = direction < 0 ? 0 : window.innerHeight;
+      while (direction < 0 ? y > end : y < end) {
+        const info = targetInfoFromPoint(x, y);
+        if (info && info.el) {
+          const block = climbToBlock(info.el);
+          if (block && isPageElement(block) &&
+              !block.contains(el) && !el.contains(block)) {
+            return block;
+          }
+        }
+        y += direction < 0 ? -step : step;
+      }
+      return null;
+    }
+
+    function stepElement(direction) {
       if (!selection || saving) return;
       const el = currentElement();
       if (!el || !el.isConnected) return;
-      const sibling = siblingElement(el, direction);
-      if (!sibling) {
-        showMessage(t('siblingEdge'));
+      const target = siblingElement(el, direction) || pageNeighbor(direction);
+      if (!target) {
+        showMessage(t('noMoreElements'));
         return;
       }
-      selection = [sibling];
+      selection = [target];
       baseInShadow = false;
       selectionInShadow = false;
       hoverInfo = null;
@@ -1696,10 +1744,10 @@
         return;
       }
       if (!selection || isOwnEvent(event)) return;
-      if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        shiftRange(event.key === 'ArrowLeft' ? -1 : 1);
+        stepElement(event.key === 'ArrowLeft' ? -1 : 1);
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -1736,6 +1784,14 @@
       growBtn.addEventListener('click', () => {
         growRange();
         growBtn.blur();
+      });
+      prevElementBtn.addEventListener('click', () => {
+        stepElement(-1);
+        prevElementBtn.blur();
+      });
+      nextElementBtn.addEventListener('click', () => {
+        stepElement(1);
+        nextElementBtn.blur();
       });
       reselectBtn.addEventListener('click', () => {
         resetSelection();

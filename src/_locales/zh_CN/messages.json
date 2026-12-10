@@ -326,8 +326,8 @@
   "groupDisabled": {
     "message": "已停用 $1 条规则。"
   },
-  "siblingEdge": {
-    "message": "没有更多同级元素。"
+  "noMoreElements": {
+    "message": "没有更多可选元素。"
   },
   "allSites": {
     "message": "所有网站"
@@ -364,6 +364,9 @@
   },
   "rulesEmpty": {
     "message": "暂无规则。"
+  },
+  "loading": {
+    "message": "加载中…"
   },
   "ruleCountOne": {
     "message": "1 条规则"
@@ -482,11 +485,23 @@
   "growRangeTitle": {
     "message": "扩大到父级范围（↑）"
   },
+  "prevElement": {
+    "message": "前一个"
+  },
+  "nextElement": {
+    "message": "后一个"
+  },
+  "prevElementTitle": {
+    "message": "选择上一个元素（←），同级优先"
+  },
+  "nextElementTitle": {
+    "message": "选择下一个元素（→），同级优先"
+  },
   "blockTitle": {
     "message": "屏蔽此范围（Enter）"
   },
   "pickerHintBar": {
-    "message": "Shift+←/→ 同级选择 · ↑ 扩大 · ↓ 缩小 · Enter 屏蔽 · Esc 退出"
+    "message": "←/→ 切换元素 · ↑ 扩大 · ↓ 缩小 · Enter 屏蔽 · Esc 退出"
   },
   "outermostRange": {
     "message": "已经是最外层范围。"

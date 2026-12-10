@@ -84,10 +84,19 @@ function sameRule(a, b) {
 
 async function writeRules(rules) {
   await api.storage.local.set({ [RULES_KEY]: { version: 2, rules } });
+  await refreshUiCache();
 }
 
 async function writeWhitelist(whitelist) {
   await api.storage.local.set({ [WHITELIST_KEY]: whitelist });
+  await refreshUiCache();
+}
+
+async function refreshUiCache() {
+  try {
+    IUXX.writeUiCache(await readStore());
+  } catch {
+  }
 }
 
 async function migrateLegacy() {
@@ -152,6 +161,7 @@ api.runtime.onInstalled.addListener(() => {
 
 runMigration();
 ensureMenus();
+enqueueWrite(() => refreshUiCache());
 
 if (menus && menus.onClicked) {
   menus.onClicked.addListener((info, tab) => {
@@ -508,6 +518,7 @@ async function importBackup(message) {
     payload[SETTINGS_KEY] = { ...currentSettings, ...importedSettings };
   }
   await api.storage.local.set(payload);
+  await refreshUiCache();
 
   return {
     ok: true,

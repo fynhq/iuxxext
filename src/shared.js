@@ -15,7 +15,7 @@
   const MAX_PATH_LENGTH = 200;
   const MAX_PREVIEW_LENGTH = 120;
   const SCOPES = ['host', 'domain', 'global'];
-  const PICK_SCOPES = ['current', 'base', 'base-sub', 'current-sub', 'global'];
+  const PICK_SCOPES = ['current', 'current-sub', 'base', 'base-sub', 'global'];
   const DEFAULT_SETTINGS = Object.freeze({ keepPickerOpen: false, defaultScope: 'current' });
 
   // Best-effort registrable domain: needs the common two-label suffixes because
@@ -310,6 +310,40 @@
       rules,
       whitelist: normalizeWhitelist(data[WHITELIST_KEY])
     };
+  }
+
+  // Synchronous mirror of the rules store, readable before storage.local resolves.
+  // The extension's localStorage is origin-scoped, so only extension pages see it.
+  const UI_CACHE_KEY = 'iuxx.ui-cache.v2';
+
+  function readUiCache() {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const raw = localStorage.getItem(UI_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.key !== UI_CACHE_KEY || !Array.isArray(parsed.rules)) return null;
+      return {
+        rules: normalizeRulesPayload(parsed.rules) || [],
+        whitelist: normalizeWhitelist(parsed.whitelist)
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeUiCache(store) {
+    if (!store) return;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(UI_CACHE_KEY, JSON.stringify({
+        key: UI_CACHE_KEY,
+        savedAt: Date.now(),
+        rules: Array.isArray(store.rules) ? store.rules : [],
+        whitelist: Array.isArray(store.whitelist) ? store.whitelist : []
+      }));
+    } catch {
+    }
   }
 
   async function readSettings() {
@@ -697,6 +731,8 @@
     isWhitelisted,
     readStore,
     readSettings,
+    readUiCache,
+    writeUiCache,
     describeElement,
     ruleScopeLabel,
     buildRuleText,

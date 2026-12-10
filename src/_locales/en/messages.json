@@ -326,8 +326,8 @@
   "groupDisabled": {
     "message": "Disabled $1 rules."
   },
-  "siblingEdge": {
-    "message": "No more sibling elements."
+  "noMoreElements": {
+    "message": "No more selectable elements."
   },
   "allSites": {
     "message": "All sites"
@@ -364,6 +364,9 @@
   },
   "rulesEmpty": {
     "message": "No rules yet."
+  },
+  "loading": {
+    "message": "Loading…"
   },
   "ruleCountOne": {
     "message": "1 rule"
@@ -482,11 +485,23 @@
   "growRangeTitle": {
     "message": "Expand to the parent range (↑)"
   },
+  "prevElement": {
+    "message": "Prev"
+  },
+  "nextElement": {
+    "message": "Next"
+  },
+  "prevElementTitle": {
+    "message": "Select the previous element (←), siblings first"
+  },
+  "nextElementTitle": {
+    "message": "Select the next element (→), siblings first"
+  },
   "blockTitle": {
     "message": "Block this range (Enter)"
   },
   "pickerHintBar": {
-    "message": "Shift+←/→ siblings · ↑ Expand · ↓ Shrink · Enter Block · Esc Exit"
+    "message": "←/→ Previous/next · ↑ Expand · ↓ Shrink · Enter Block · Esc Exit"
   },
   "outermostRange": {
     "message": "This is already the outermost range."

@@ -25,7 +25,7 @@ English | [中文](#chinese)
 ## Usage
 
 - Start the picker from the toolbar popup (**Select an element to block**), with `Ctrl+Alt+X` (`Ctrl+Cmd+X` on macOS), or from the right-click menu (**Block this element (IUxx)**).
-- Hover to highlight an element and click to select it. Use **Expand** (`↑`), **Shrink** (`↓`), `Shift`+`←`/`→` to move between sibling elements, **Reselect**, and **Block** (`Enter`); press `Esc` or **Exit** to cancel. On touch screens the same buttons appear on a bottom panel.
+- Hover to highlight an element and click to select it. Use **Expand** (`↑`), **Shrink** (`↓`), `←`/`→` to step through elements (same-level siblings first, then adjacent blocks on the page), **Reselect**, and **Block** (`Enter`); press `Esc` or **Exit** to cancel. On touch screens the same buttons appear on a bottom panel.
 - The panel shows how many elements the current selector matches. **Match similar elements** switches to a broader selector, **Only this element** returns to the unique one, and the selector text can be edited directly. **Preview** hides the current matches before saving. Choose a scope (current domain, base domain, base domain and subdomains, current domain and subdomains, or all websites) and, optionally, **This path only**. The scope pre-selected in the picker comes from the default scope setting.
 - A toast offers **Undo** after blocking. Blocked elements stay hidden after reloads.
 - **Temporary hiding** works without saving a rule: open the popup and click **Hide temporarily**, or use **Temporarily hide this element (IUxx)** in the right-click menu. Click elements (or press `Delete` over the highlighted element) to remove them; use Undo in the toast. Reloading the page restores everything. Temporary hiding works even when the site is on the exceptions list.
@@ -95,7 +95,7 @@ IUxx 是一个 Firefox 扩展：点选网页上的任意元素即可屏蔽，可
 ## 使用
 
 - 从工具栏弹窗点击 **选择要屏蔽的元素** 启动选择器，也可以按 `Ctrl+Alt+X`（macOS 为 `Ctrl+Cmd+X`），或在页面右键菜单中选择 **屏蔽此元素（IUxx）**。
-- 移动鼠标高亮元素，点击选中；用 **扩大范围**（`↑`）、**缩小范围**（`↓`）、`Shift`+`←`/`→` 在同级元素间切换、**重选**、**屏蔽**（`Enter`）操作，按 `Esc` 或 **退出** 取消。触屏设备上按钮显示在底部面板中。
+- 移动鼠标高亮元素，点击选中；用 **扩大范围**（`↑`）、**缩小范围**（`↓`）、`←`/`→` 切换元素（优先同级，到头后跳到页面相邻区块）、**重选**、**屏蔽**（`Enter`）操作，按 `Esc` 或 **退出** 取消。触屏设备上按钮显示在底部面板中。
 - 面板会显示当前选择器匹配多少个元素。**匹配相似元素** 会切换到范围更大的选择器，**仅匹配此元素** 可回到唯一选择器，选择器文本也可以直接编辑。**预览** 会在保存前临时隐藏命中的元素。可选择应用范围（当前域名、主域名、主域名和子域名、当前域名和子域名、所有网站），也可以勾选 **仅当前路径**。选择器默认预选的范围由设置中的默认范围决定。
 - 屏蔽后会弹出 **撤销** 提示；已屏蔽元素刷新后仍然隐藏。
 - **临时隐藏** 不会保存规则：在弹窗点击 **临时隐藏**，或在右键菜单选择 **临时隐藏此元素（IUxx）**。点击元素（或将鼠标悬停在元素上按 `Delete`）即可移除；提示条中可撤销。刷新页面后全部恢复。即使站点在例外列表中，临时隐藏仍可使用。

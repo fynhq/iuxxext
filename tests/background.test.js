@@ -6,6 +6,22 @@ const test = require('node:test');
 const messageListeners = [];
 let stored = {};
 let sessionStored = {};
+
+const lsData = new Map();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem(key) {
+      return lsData.has(key) ? lsData.get(key) : null;
+    },
+    setItem(key, value) {
+      lsData.set(key, String(value));
+    },
+    removeItem(key) {
+      lsData.delete(key);
+    }
+  }
+});
 const cssCalls = {
   inserted: [],
   removed: [],
@@ -70,6 +86,7 @@ require('../src/background.js');
 const {
   RULES_KEY,
   WHITELIST_KEY,
+  readUiCache,
   isWhitelisted
 } = globalThis.IUXX;
 
@@ -231,6 +248,29 @@ test('restoring rules skips ones that already exist', async () => {
   assert.equal(restored.added, 0);
   assert.equal(restored.skipped, 1);
   assert.equal(stored[RULES_KEY].rules.length, 1);
+});
+
+test('rule and exception writes mirror into the UI cache', async () => {
+  seed([], []);
+  const added = await send({
+    type: 'ADD_RULE',
+    hostname: 'a.com',
+    selector: '.ad',
+    scope: 'host'
+  });
+  assert.equal(added.ok, true);
+  let cached = readUiCache();
+  assert.equal(cached.rules.some((rule) => rule.selector === '.ad'), true);
+
+  const toggled = await send({ type: 'SET_RULE_ENABLED', id: added.rule.id, enabled: false });
+  assert.equal(toggled.ok, true);
+  cached = readUiCache();
+  assert.equal(cached.rules.find((rule) => rule.id === added.rule.id).enabled, false);
+
+  await send({ type: 'SET_WHITELIST', domain: 'b.com', enabled: true });
+  cached = readUiCache();
+  assert.deepEqual(cached.whitelist, ['b.com']);
+  assert.equal(cached.rules.length, 1);
 });
 
 test('a valid empty replace backup clears rules and exceptions', async () => {
