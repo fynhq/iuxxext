@@ -438,3 +438,21 @@ jobs:
               --verify-tag \
               $LATEST_FLAG
           fi
+
+      - name: Keep the newest release marked as latest
+        if: steps.tag.outputs.skip == 'true' || steps.assets.outputs.skip == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r candidate; do
+            if gh release view "$candidate" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx 'false'; then
+              current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+              if [ "$current" != "$candidate" ]; then
+                gh release edit "$candidate" --latest
+                echo "Marked $candidate as latest."
+              fi
+              break
+            fi
+          done < <(git tag --list 'v*' --sort=-v:refname)
