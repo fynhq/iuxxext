@@ -11,6 +11,7 @@ const {
   normalizeBackup,
   normalizeScope,
   normalizeWhitelist,
+  readSettings,
   countAnchorRules,
   MAX_RULES_PER_ANCHOR,
   MAX_RULES_TOTAL,
@@ -20,7 +21,6 @@ const {
 const menus = api.menus;
 const MENU_BLOCK_ID = 'iuxx-block-element';
 const MENU_ZAP_ID = 'iuxx-zap-element';
-const DEFAULT_SETTINGS = IUXX.DEFAULT_SETTINGS;
 
 let writeChain = Promise.resolve();
 let menuSetup = null;
@@ -233,6 +233,21 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'SET_HOST_ENABLED') {
+    enqueueWrite(() => setHostEnabled(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    return true;
+  }
+
+  if (message.type === 'REMOVE_HOST_RULES') {
+    enqueueWrite(() => removeHostRules(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    return true;
+  }
+
+  if (message.type === 'RESTORE_RULES') {
+    enqueueWrite(() => restoreRules(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    return true;
+  }
+
   if (message.type === 'SET_WHITELIST') {
     enqueueWrite(() => setWhitelist(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
@@ -352,6 +367,70 @@ async function setRuleEnabled(message) {
   return { ok: true, rule };
 }
 
+function hostTarget(host) {
+  return host === '*' ? '*' : normalizeDomain(host);
+}
+
+function ruleBelongsToHost(rule, host) {
+  if (host === '*') return rule.scope === 'global';
+  return rule.scope !== 'global' && rule.host === host;
+}
+
+async function setHostEnabled(message) {
+  const host = hostTarget(message.host);
+  if (!host) return { ok: false, error: 'invalid' };
+  const enabled = message.enabled !== false;
+  const store = await readStore();
+  let updated = 0;
+  for (const rule of store.rules) {
+    if (!ruleBelongsToHost(rule, host)) continue;
+    if ((rule.enabled !== false) === enabled) continue;
+    rule.enabled = enabled;
+    updated += 1;
+  }
+  if (updated) await writeRules(store.rules);
+  return { ok: true, updated, enabled };
+}
+
+async function removeHostRules(message) {
+  const host = hostTarget(message.host);
+  if (!host) return { ok: false, error: 'invalid' };
+  const store = await readStore();
+  const removed = store.rules.filter((rule) => ruleBelongsToHost(rule, host));
+  if (!removed.length) return { ok: true, removed: [] };
+  store.rules = store.rules.filter((rule) => !ruleBelongsToHost(rule, host));
+  await writeRules(store.rules);
+  return { ok: true, removed };
+}
+
+async function restoreRules(message) {
+  const list = Array.isArray(message.rules) ? message.rules : [];
+  if (!list.length) return { ok: true, added: 0, skipped: 0 };
+  const store = await readStore();
+  const ids = new Set(store.rules.map((rule) => rule.id));
+  const keys = new Set(store.rules.map(ruleKey));
+  let added = 0;
+  let skipped = 0;
+  for (const item of list) {
+    const rule = normalizeRule(item, null, String((item && item.id) || ''));
+    if (!rule || ids.has(rule.id) || keys.has(ruleKey(rule))) {
+      skipped += 1;
+      continue;
+    }
+    if (store.rules.length >= MAX_RULES_TOTAL ||
+        countAnchorRules(store.rules, rule.host) >= MAX_RULES_PER_ANCHOR) {
+      skipped += 1;
+      continue;
+    }
+    store.rules.push(rule);
+    ids.add(rule.id);
+    keys.add(ruleKey(rule));
+    added += 1;
+  }
+  if (added) await writeRules(store.rules);
+  return { ok: true, added, skipped };
+}
+
 async function setWhitelist(message) {
   const domain = normalizeDomain(message.domain);
   if (!domain) return { ok: false, error: 'invalid' };
@@ -417,8 +496,16 @@ async function importBackup(message) {
     [RULES_KEY]: { version: 2, rules },
     [WHITELIST_KEY]: finalWhitelist
   };
+  const importedSettings = {};
   if (typeof parsed.settings.keepPickerOpen === 'boolean') {
-    payload[SETTINGS_KEY] = { ...DEFAULT_SETTINGS, keepPickerOpen: parsed.settings.keepPickerOpen };
+    importedSettings.keepPickerOpen = parsed.settings.keepPickerOpen;
+  }
+  if (typeof parsed.settings.defaultScope === 'string') {
+    importedSettings.defaultScope = parsed.settings.defaultScope;
+  }
+  if (Object.keys(importedSettings).length) {
+    const currentSettings = await readSettings();
+    payload[SETTINGS_KEY] = { ...currentSettings, ...importedSettings };
   }
   await api.storage.local.set(payload);
 

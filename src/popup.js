@@ -51,7 +51,6 @@
   let accessToken = 0;
   let renderTimer = 0;
   let pendingReload = false;
-  const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
   const undo = createUndoBar({
     bar: els.undoBar,
     text: els.undoText,
@@ -211,11 +210,8 @@
 
     if (!hintTimer) {
       els.hint.classList.remove('error');
-      els.hint.textContent = state.whitelisted
-        ? t('pickerHintWhitelisted')
-        : (coarsePointer
-          ? t('pickerHint')
-          : `${t('pickerHint')} · ${t('pickerHintShortcut')}`);
+      els.hint.textContent = state.whitelisted ? t('pickerHintWhitelisted') : '';
+      els.hint.classList.toggle('hidden', !els.hint.textContent);
     }
 
     renderLimitWarning();
@@ -467,6 +463,7 @@
   function flash(text) {
     clearTimeout(hintTimer);
     els.hint.textContent = text;
+    els.hint.classList.remove('hidden');
     els.hint.classList.add('error');
     hintTimer = setTimeout(() => {
       hintTimer = 0;

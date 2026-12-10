@@ -15,7 +15,64 @@
   const MAX_PATH_LENGTH = 200;
   const MAX_PREVIEW_LENGTH = 120;
   const SCOPES = ['host', 'domain', 'global'];
-  const DEFAULT_SETTINGS = Object.freeze({ keepPickerOpen: false });
+  const PICK_SCOPES = ['current', 'base', 'base-sub', 'current-sub', 'global'];
+  const DEFAULT_SETTINGS = Object.freeze({ keepPickerOpen: false, defaultScope: 'current' });
+
+  // Best-effort registrable domain: needs the common two-label suffixes because
+  // there is no public suffix list available to extensions.
+  const MULTI_LABEL_SUFFIXES = new Set([
+    'co.uk', 'org.uk', 'me.uk', 'ac.uk', 'gov.uk', 'net.uk', 'ltd.uk', 'plc.uk', 'sch.uk',
+    'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+    'com.hk', 'net.hk', 'org.hk', 'gov.hk', 'edu.hk',
+    'com.tw', 'net.tw', 'org.tw', 'gov.tw', 'edu.tw', 'idv.tw',
+    'co.jp', 'ne.jp', 'or.jp', 'go.jp', 'ac.jp', 'ad.jp', 'ed.jp', 'gr.jp', 'lg.jp',
+    'co.kr', 'ne.kr', 'or.kr', 're.kr', 'pe.kr', 'go.kr', 'mil.kr', 'ac.kr', 'hs.kr', 'ms.kr', 'es.kr', 'sc.kr', 'kg.kr',
+    'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au', 'id.au', 'asn.au',
+    'co.nz', 'net.nz', 'org.nz', 'govt.nz', 'ac.nz', 'geek.nz', 'gen.nz', 'kiwi.nz', 'maori.nz', 'school.nz',
+    'co.in', 'net.in', 'org.in', 'firm.in', 'gen.in', 'ind.in', 'ac.in', 'edu.in', 'gov.in', 'res.in',
+    'co.za', 'net.za', 'org.za', 'gov.za', 'ac.za', 'edu.za', 'web.za',
+    'com.br', 'net.br', 'org.br', 'gov.br', 'edu.br', 'art.br', 'blog.br', 'eco.br',
+    'com.mx', 'org.mx', 'net.mx', 'gob.mx', 'edu.mx',
+    'com.ar', 'net.ar', 'org.ar', 'gob.ar', 'edu.ar',
+    'com.tr', 'net.tr', 'org.tr', 'gov.tr', 'edu.tr', 'av.tr', 'bel.tr', 'biz.tr', 'gen.tr', 'info.tr', 'k12.tr', 'name.tr', 'web.tr',
+    'com.sg', 'net.sg', 'org.sg', 'edu.sg', 'gov.sg', 'per.sg',
+    'com.my', 'net.my', 'org.my', 'gov.my', 'edu.my', 'name.my',
+    'co.id', 'net.id', 'org.id', 'web.id', 'go.id', 'ac.id', 'sch.id', 'mil.id', 'or.id', 'biz.id', 'my.id',
+    'co.th', 'in.th', 'or.th', 'ac.th', 'go.th', 'net.th', 'mi.th',
+    'com.vn', 'net.vn', 'org.vn', 'edu.vn', 'gov.vn', 'ac.vn', 'biz.vn', 'info.vn', 'name.vn', 'pro.vn', 'health.vn',
+    'com.ph', 'net.ph', 'org.ph', 'gov.ph', 'edu.ph', 'mil.ph', 'ngo.ph', 'i.ph',
+    'co.il', 'org.il', 'net.il', 'ac.il', 'gov.il', 'k12.il', 'muni.il', 'idf.il',
+    'github.io', 'gitlab.io', 'pages.dev', 'workers.dev', 'vercel.app', 'netlify.app',
+    'herokuapp.com', 'web.app', 'firebaseapp.com', 'appspot.com', 'blogspot.com',
+    'myshopify.com', 'cloudfront.net', 'azurewebsites.net', 'onrender.com', 'fly.dev',
+    'surge.sh', 'readthedocs.io'
+  ]);
+
+  function baseDomainOf(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    if (!host || host.includes(':')) return host;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return host;
+    const parts = host.split('.');
+    if (parts.length <= 2) return host;
+    const suffixLength = MULTI_LABEL_SUFFIXES.has(parts.slice(-2).join('.')) ? 3 : 2;
+    return parts.length > suffixLength ? parts.slice(-suffixLength).join('.') : host;
+  }
+
+  function normalizePickScope(value) {
+    return PICK_SCOPES.includes(value) ? value : 'current';
+  }
+
+  function ruleTargetForScope(choice, hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    const base = baseDomainOf(host);
+    switch (normalizePickScope(choice)) {
+      case 'base': return { host: base, scope: 'host' };
+      case 'base-sub': return { host: base, scope: 'domain' };
+      case 'current-sub': return { host, scope: 'domain' };
+      case 'global': return { host: '*', scope: 'global' };
+      default: return { host, scope: 'host' };
+    }
+  }
 
   function hostOfUrl(url) {
     try {
@@ -259,7 +316,8 @@
     const data = await api.storage.local.get({ [SETTINGS_KEY]: DEFAULT_SETTINGS });
     const raw = data[SETTINGS_KEY];
     return {
-      keepPickerOpen: !!(raw && raw.keepPickerOpen === true)
+      keepPickerOpen: !!(raw && raw.keepPickerOpen === true),
+      defaultScope: normalizePickScope(raw && raw.defaultScope)
     };
   }
 
@@ -302,9 +360,13 @@
     }
 
     const settings = {};
-    if (payload.settings && typeof payload.settings === 'object' &&
-        typeof payload.settings.keepPickerOpen === 'boolean') {
-      settings.keepPickerOpen = payload.settings.keepPickerOpen;
+    if (payload.settings && typeof payload.settings === 'object') {
+      if (typeof payload.settings.keepPickerOpen === 'boolean') {
+        settings.keepPickerOpen = payload.settings.keepPickerOpen;
+      }
+      if (PICK_SCOPES.includes(payload.settings.defaultScope)) {
+        settings.defaultScope = payload.settings.defaultScope;
+      }
     }
 
     return {
@@ -600,11 +662,15 @@
     MAX_PATH_LENGTH,
     MAX_PREVIEW_LENGTH,
     SCOPES,
+    PICK_SCOPES,
     DEFAULT_SETTINGS,
     hostOfUrl,
     normalizeDomain,
     normalizePath,
     normalizeScope,
+    normalizePickScope,
+    baseDomainOf,
+    ruleTargetForScope,
     normalizeRule,
     ruleKey,
     normalizeLegacyRules,

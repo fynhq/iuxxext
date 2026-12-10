@@ -39,6 +39,7 @@
     search: document.getElementById('rule-search'),
     searchCount: document.getElementById('search-count'),
     keepOpen: document.getElementById('keep-open'),
+    defaultScope: document.getElementById('default-scope'),
     behaviorStatus: document.getElementById('behavior-status'),
     ruleDialog: document.getElementById('rule-dialog'),
     ruleForm: document.getElementById('rule-form'),
@@ -66,7 +67,7 @@
   const TAB_NAMES = ['rules', 'exceptions', 'general'];
   let currentTab = 'rules';
   let store = { rules: [], whitelist: [] };
-  let settings = { keepPickerOpen: false };
+  let settings = { keepPickerOpen: false, defaultScope: 'current' };
   let editingId = null;
   let search = '';
   let searchTimer = 0;
@@ -179,6 +180,7 @@
     els.whitelist.addEventListener('click', onWhitelistClick);
     els.rulesRoot.addEventListener('click', onRuleClick);
     els.keepOpen.addEventListener('change', onKeepOpenChange);
+    els.defaultScope.addEventListener('change', onDefaultScopeChange);
     els.ruleForm.addEventListener('submit', onRuleSubmit);
     els.ruleCancel.addEventListener('click', resetRuleForm);
     els.ruleAddBtn.addEventListener('click', openAddRuleFormHandler);
@@ -200,9 +202,7 @@
   function onStorageChanged(changes, area) {
     if (area !== 'local') return;
     if (SETTINGS_KEY in changes) {
-      loadSettings().then(() => {
-        els.keepOpen.checked = settings.keepPickerOpen;
-      }).catch(() => {});
+      loadSettings().catch(() => {});
     }
     if (!(IUXX.RULES_KEY in changes) &&
         !(IUXX.LEGACY_RULES_KEY in changes) &&
@@ -236,10 +236,11 @@
   async function loadSettings() {
     try {
       settings = await readSettings();
-      els.keepOpen.checked = settings.keepPickerOpen;
     } catch {
-      settings = { keepPickerOpen: false };
+      settings = { ...IUXX.DEFAULT_SETTINGS };
     }
+    els.keepOpen.checked = settings.keepPickerOpen;
+    els.defaultScope.value = settings.defaultScope;
   }
 
   function ruleCount(count) {
@@ -420,6 +421,28 @@
         head.appendChild(warn);
       }
 
+      const actions = document.createElement('div');
+      actions.className = 'domain-actions';
+      const anyEnabled = hostRules(group.host).some((rule) => rule.enabled !== false);
+      const toggleAll = document.createElement('button');
+      toggleAll.type = 'button';
+      toggleAll.className = 'domain-act';
+      toggleAll.dataset.groupAction = 'toggle';
+      toggleAll.dataset.host = group.host;
+      toggleAll.textContent = anyEnabled ? t('disableAll') : t('enableAll');
+      toggleAll.title = t(anyEnabled ? 'disableAllTitle' : 'enableAllTitle', [groupLabel(group.host)]);
+      toggleAll.setAttribute('aria-label', toggleAll.title);
+      const deleteAll = document.createElement('button');
+      deleteAll.type = 'button';
+      deleteAll.className = 'domain-act danger';
+      deleteAll.dataset.groupAction = 'delete';
+      deleteAll.dataset.host = group.host;
+      deleteAll.textContent = t('deleteAll');
+      deleteAll.title = t('deleteAllTitle', [groupLabel(group.host)]);
+      deleteAll.setAttribute('aria-label', deleteAll.title);
+      actions.append(toggleAll, deleteAll);
+      head.appendChild(actions);
+
       const body = document.createElement('div');
       body.className = 'domain-body';
       const list = document.createElement('ul');
@@ -484,16 +507,86 @@
     return store.rules.find((rule) => rule.id === id) || null;
   }
 
+  function hostRules(host) {
+    return store.rules.filter((rule) => (
+      host === '*' ? rule.scope === 'global' : (rule.scope !== 'global' && rule.host === host)
+    ));
+  }
+
   function onRuleClick(event) {
     const button = event.target && event.target.closest
-      ? event.target.closest('button[data-action]')
+      ? event.target.closest('button')
       : null;
     if (!button) return;
+    const groupAction = button.dataset.groupAction;
+    if (groupAction) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (groupAction === 'toggle') onGroupToggle(button);
+      else if (groupAction === 'delete') onGroupDelete(button);
+      return;
+    }
     const rule = findRule(button.dataset.ruleId);
-    if (!rule) return;
+    if (!rule || !button.dataset.action) return;
     if (button.dataset.action === 'edit') startEdit(rule);
     else if (button.dataset.action === 'copy') onCopySelector(rule, button);
     else if (button.dataset.action === 'delete') onDeleteRule(rule, button);
+  }
+
+  async function onGroupToggle(button) {
+    const host = button.dataset.host || '';
+    const rules = hostRules(host);
+    if (!rules.length) return;
+    const enable = !rules.some((rule) => rule.enabled !== false);
+    button.disabled = true;
+    try {
+      const result = await api.runtime.sendMessage({
+        type: 'SET_HOST_ENABLED',
+        host,
+        enabled: enable
+      });
+      if (!result || !result.ok) throw new Error('failed');
+      setStatus(els.rulesStatus, t(enable ? 'groupEnabled' : 'groupDisabled', [
+        String(result.updated || 0)
+      ]));
+      scheduleRender(true);
+    } catch {
+      button.disabled = false;
+      setStatus(els.rulesStatus, t('toggleFailed'), true);
+    }
+  }
+
+  async function onGroupDelete(button) {
+    const host = button.dataset.host || '';
+    const rules = hostRules(host);
+    if (!rules.length) return;
+    if (!window.confirm(t('groupDeleteConfirm', [groupLabel(host), String(rules.length)]))) return;
+    button.disabled = true;
+    try {
+      const result = await api.runtime.sendMessage({ type: 'REMOVE_HOST_RULES', host });
+      if (!result || !result.ok) throw new Error('failed');
+      const removed = Array.isArray(result.removed) ? result.removed : rules;
+      const removedIds = new Set(removed.map((rule) => rule.id));
+      store.rules = store.rules.filter((rule) => !removedIds.has(rule.id));
+      if (editingId !== null && removedIds.has(editingId)) resetRuleForm();
+      expandedHosts.add(host);
+      scheduleRender(false);
+      undo.show(t('groupDeleted', [String(removed.length)]), async () => {
+        let restored = null;
+        try {
+          restored = await api.runtime.sendMessage({ type: 'RESTORE_RULES', rules: removed });
+        } catch {
+          return false;
+        }
+        if (!restored || !restored.ok) return false;
+        expandedHosts.add(host);
+        scheduleRender(true);
+        return true;
+      });
+    } catch {
+      button.disabled = false;
+      setStatus(els.rulesStatus, t('deleteFailed'), true);
+    }
   }
 
   async function onRuleToggle(rule, checkbox) {
@@ -716,6 +809,18 @@
       setStatus(els.behaviorStatus, t('settingSaved'));
     } catch {
       els.keepOpen.checked = !els.keepOpen.checked;
+      setStatus(els.behaviorStatus, t('saveFailed'), true);
+    }
+  }
+
+  async function onDefaultScopeChange() {
+    const next = { ...settings, defaultScope: els.defaultScope.value };
+    try {
+      await api.storage.local.set({ [SETTINGS_KEY]: next });
+      settings = next;
+      setStatus(els.behaviorStatus, t('settingSaved'));
+    } catch {
+      els.defaultScope.value = settings.defaultScope;
       setStatus(els.behaviorStatus, t('saveFailed'), true);
     }
   }

@@ -86,12 +86,6 @@
   "zapButtonTitle": {
     "message": "Hide elements until the page is reloaded"
   },
-  "pickerHint": {
-    "message": "Click an element, adjust the range, then confirm"
-  },
-  "pickerHintShortcut": {
-    "message": "Shortcut Ctrl+Alt+X (macOS: Ctrl+Cmd+X)"
-  },
   "pickerHintWhitelisted": {
     "message": "Blocking is off for this site. Temporary hiding still works."
   },
@@ -284,6 +278,57 @@
   "scopeGlobal": {
     "message": "All sites"
   },
+  "scopeCurrent": {
+    "message": "Current domain"
+  },
+  "scopeBase": {
+    "message": "Base domain"
+  },
+  "scopeRoot": {
+    "message": "Base domain + subdomains"
+  },
+  "scopeCurrentSub": {
+    "message": "Current domain + subdomains"
+  },
+  "defaultScopeLabel": {
+    "message": "Default scope"
+  },
+  "defaultScopeHint": {
+    "message": "Scope selected by default when picking an element."
+  },
+  "disableAll": {
+    "message": "Disable all"
+  },
+  "enableAll": {
+    "message": "Enable all"
+  },
+  "disableAllTitle": {
+    "message": "Disable all rules for $1"
+  },
+  "enableAllTitle": {
+    "message": "Enable all rules for $1"
+  },
+  "deleteAll": {
+    "message": "Delete all"
+  },
+  "deleteAllTitle": {
+    "message": "Delete all rules for $1"
+  },
+  "groupDeleteConfirm": {
+    "message": "Delete all $2 rules for $1?"
+  },
+  "groupDeleted": {
+    "message": "Deleted $1 rules."
+  },
+  "groupEnabled": {
+    "message": "Enabled $1 rules."
+  },
+  "groupDisabled": {
+    "message": "Disabled $1 rules."
+  },
+  "siblingEdge": {
+    "message": "No more sibling elements."
+  },
   "allSites": {
     "message": "All sites"
   },
@@ -441,7 +486,7 @@
     "message": "Block this range (Enter)"
   },
   "pickerHintBar": {
-    "message": "↑ Expand · ↓ Shrink · Enter Block · Esc Exit"
+    "message": "Shift+←/→ siblings · ↑ Expand · ↓ Shrink · Enter Block · Esc Exit"
   },
   "outermostRange": {
     "message": "This is already the outermost range."

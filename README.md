@@ -25,14 +25,14 @@ English | [中文](#chinese)
 ## Usage
 
 - Start the picker from the toolbar popup (**Select an element to block**), with `Ctrl+Alt+X` (`Ctrl+Cmd+X` on macOS), or from the right-click menu (**Block this element (IUxx)**).
-- Hover to highlight an element and click to select it. Use **Expand** (`↑`), **Shrink** (`↓`), **Reselect**, and **Block** (`Enter`); press `Esc` or **Exit** to cancel. On touch screens the same buttons appear on a bottom panel.
-- The panel shows how many elements the current selector matches. **Match similar elements** switches to a broader selector, **Only this element** returns to the unique one, and the selector text can be edited directly. **Preview** hides the current matches before saving. Choose a scope (this host only, host and subdomains, or all websites) and, optionally, **This path only**.
+- Hover to highlight an element and click to select it. Use **Expand** (`↑`), **Shrink** (`↓`), `Shift`+`←`/`→` to move between sibling elements, **Reselect**, and **Block** (`Enter`); press `Esc` or **Exit** to cancel. On touch screens the same buttons appear on a bottom panel.
+- The panel shows how many elements the current selector matches. **Match similar elements** switches to a broader selector, **Only this element** returns to the unique one, and the selector text can be edited directly. **Preview** hides the current matches before saving. Choose a scope (current domain, base domain, base domain and subdomains, current domain and subdomains, or all websites) and, optionally, **This path only**. The scope pre-selected in the picker comes from the default scope setting.
 - A toast offers **Undo** after blocking. Blocked elements stay hidden after reloads.
 - **Temporary hiding** works without saving a rule: open the popup and click **Hide temporarily**, or use **Temporarily hide this element (IUxx)** in the right-click menu. Click elements (or press `Delete` over the highlighted element) to remove them; use Undo in the toast. Reloading the page restores everything. Temporary hiding works even when the site is on the exceptions list.
 - The popup switch enables or disables blocking for the current site. Turning it off adds the site to the exceptions; turning it back on removes exception entries that cover the host.
 - The popup lists rules that apply to the current site, with scope and path badges. Enable or disable a rule with its checkbox, or delete it; deletion can be undone.
-- **Settings** offers the exceptions list, manual rule creation and editing, search across rules, JSON import/export, and a **Keep the picker open after blocking** option. Nothing is uploaded or synced.
-- Exception entries cover subdomains. A host rule applies to that exact host; a domain rule applies to the host and its subdomains; a global rule applies to every site. A path prefix limits a rule to that path and its subpaths. Rules per site anchor are capped at 1000 and 5000 in total, with warnings before the limits.
+- **Settings** offers the exceptions list, rule groups with quick enable/disable and delete per site, manual rule creation and editing, search across rules, a **Default scope** option, JSON import/export, and a **Keep the picker open after blocking** option. Nothing is uploaded or synced.
+- Exception entries cover subdomains. Rules can be anchored to the current host or the base domain: a host rule matches only that anchor, while a domain rule covers the anchor and its subdomains; a global rule applies to every site. A path prefix limits a rule to that path and its subpaths. Rules per site anchor are capped at 1000 and 5000 in total, with warnings before the limits.
 - Rules apply to the top-level document. Elements inside iframes cannot be targeted, although the iframe element itself can be hidden. Selecting an element inside an open shadow root hides its shadow host.
 - All settings stay local; there is no account, telemetry, or cloud service.
 
@@ -95,14 +95,14 @@ IUxx 是一个 Firefox 扩展：点选网页上的任意元素即可屏蔽，可
 ## 使用
 
 - 从工具栏弹窗点击 **选择要屏蔽的元素** 启动选择器，也可以按 `Ctrl+Alt+X`（macOS 为 `Ctrl+Cmd+X`），或在页面右键菜单中选择 **屏蔽此元素（IUxx）**。
-- 移动鼠标高亮元素，点击选中；用 **扩大范围**（`↑`）、**缩小范围**（`↓`）、**重选**、**屏蔽**（`Enter`）操作，按 `Esc` 或 **退出** 取消。触屏设备上按钮显示在底部面板中。
-- 面板会显示当前选择器匹配多少个元素。**匹配相似元素** 会切换到范围更大的选择器，**仅匹配此元素** 可回到唯一选择器，选择器文本也可以直接编辑。**预览** 会在保存前临时隐藏命中的元素。可选择应用范围（仅本主机、本主机及子域名、所有网站），也可以勾选 **仅当前路径**。
+- 移动鼠标高亮元素，点击选中；用 **扩大范围**（`↑`）、**缩小范围**（`↓`）、`Shift`+`←`/`→` 在同级元素间切换、**重选**、**屏蔽**（`Enter`）操作，按 `Esc` 或 **退出** 取消。触屏设备上按钮显示在底部面板中。
+- 面板会显示当前选择器匹配多少个元素。**匹配相似元素** 会切换到范围更大的选择器，**仅匹配此元素** 可回到唯一选择器，选择器文本也可以直接编辑。**预览** 会在保存前临时隐藏命中的元素。可选择应用范围（当前域名、主域名、主域名和子域名、当前域名和子域名、所有网站），也可以勾选 **仅当前路径**。选择器默认预选的范围由设置中的默认范围决定。
 - 屏蔽后会弹出 **撤销** 提示；已屏蔽元素刷新后仍然隐藏。
 - **临时隐藏** 不会保存规则：在弹窗点击 **临时隐藏**，或在右键菜单选择 **临时隐藏此元素（IUxx）**。点击元素（或将鼠标悬停在元素上按 `Delete`）即可移除；提示条中可撤销。刷新页面后全部恢复。即使站点在例外列表中，临时隐藏仍可使用。
 - 弹窗开关控制当前网站是否屏蔽。关闭会把网站加入例外列表；重新打开会移除覆盖该主机的例外条目。
 - 弹窗列出适用于当前网站的规则，并显示范围与路径徽标。可用复选框启用或停用规则，也可删除；删除后可撤销。
-- **设置** 页提供例外列表、手动添加与编辑规则、规则搜索、JSON 导入导出，以及 **屏蔽后保持选择器打开** 选项。不会上传或同步任何内容。
-- 例外条目覆盖子域名。主机规则的匹配范围是当前主机；域名规则覆盖本主机及其子域名；全局规则在所有网站生效。路径前缀会把规则限制在该路径及其子路径。每个站点锚点最多 1000 条规则，总计最多 5000 条，接近上限时会提示。
+- **设置** 页提供例外列表、按网站分组的规则（支持一键停用和删除该域名的全部规则）、手动添加与编辑规则、规则搜索、**默认范围**、JSON 导入导出，以及 **屏蔽后保持选择器打开** 选项。不会上传或同步任何内容。
+- 例外条目覆盖子域名。规则可以锚定当前域名或主域名：主机规则仅匹配该锚点，域名规则覆盖该锚点及其子域名；全局规则在所有网站生效。路径前缀会把规则限制在该路径及其子路径。每个站点锚点最多 1000 条规则，总计最多 5000 条，接近上限时会提示。
 - 规则只作用于顶层文档。iframe 内部的元素无法选中，但可以隐藏 iframe 元素本身。选中 open shadow root 内的元素时，会屏蔽它的宿主元素。
 - 所有设置都保存在本地；没有账号、遥测或云服务。
 

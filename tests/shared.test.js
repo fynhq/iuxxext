@@ -37,6 +37,9 @@ const {
   normalizeDomain,
   normalizePath,
   normalizeScope,
+  normalizePickScope,
+  baseDomainOf,
+  ruleTargetForScope,
   normalizeRule,
   normalizeRulesPayload,
   normalizeLegacyRules,
@@ -83,6 +86,29 @@ test('normalizePath handles URLs, wildcards, and root paths', () => {
   assert.equal(normalizePath('/'), '');
   assert.equal(normalizePath('*'), '*');
   assert.equal(normalizePath('/watch/'), '/watch/');
+});
+
+test('baseDomainOf resolves the registrable domain', () => {
+  assert.equal(baseDomainOf('www.example.com'), 'example.com');
+  assert.equal(baseDomainOf('a.b.example.com'), 'example.com');
+  assert.equal(baseDomainOf('example.com'), 'example.com');
+  assert.equal(baseDomainOf('news.example.co.uk'), 'example.co.uk');
+  assert.equal(baseDomainOf('shop.example.com.cn'), 'example.com.cn');
+  assert.equal(baseDomainOf('user.github.io'), 'user.github.io');
+  assert.equal(baseDomainOf('localhost'), 'localhost');
+  assert.equal(baseDomainOf('127.0.0.1'), '127.0.0.1');
+});
+
+test('scope choices resolve to rule targets', () => {
+  const host = 'www.example.com';
+  assert.deepEqual(ruleTargetForScope('current', host), { host, scope: 'host' });
+  assert.deepEqual(ruleTargetForScope('base', host), { host: 'example.com', scope: 'host' });
+  assert.deepEqual(ruleTargetForScope('base-sub', host), { host: 'example.com', scope: 'domain' });
+  assert.deepEqual(ruleTargetForScope('current-sub', host), { host, scope: 'domain' });
+  assert.deepEqual(ruleTargetForScope('global', host), { host: '*', scope: 'global' });
+  assert.deepEqual(ruleTargetForScope('bogus', host), { host, scope: 'host' });
+  assert.equal(normalizePickScope('base'), 'base');
+  assert.equal(normalizePickScope('bogus'), 'current');
 });
 
 test('rule host and path matching respects scopes', () => {
@@ -152,11 +178,12 @@ test('legacy rules and backup payloads are normalized', () => {
     version: 2,
     rules: [{ host: 'example.com', scope: 'host', selector: '.ad' }],
     whitelist: ['example.com'],
-    settings: { keepPickerOpen: true }
+    settings: { keepPickerOpen: true, defaultScope: 'current-sub' }
   });
   assert.equal(backup.rules.length, 1);
   assert.deepEqual(backup.whitelist, ['example.com']);
   assert.equal(backup.settings.keepPickerOpen, true);
+  assert.equal(backup.settings.defaultScope, 'current-sub');
   assert.throws(() => normalizeBackup({ format: 'iuxx-backup', rules: 'nope' }));
   assert.throws(() => normalizeBackup({
     format: 'other-backup',
@@ -218,13 +245,16 @@ test('readStore and readSettings normalize storage values', async () => {
   stored = {
     [RULES_KEY]: { version: 2, rules: [{ host: 'example.com', scope: 'host', selector: '.ad' }] },
     [WHITELIST_KEY]: ['Example.com'],
-    [SETTINGS_KEY]: { keepPickerOpen: true }
+    [SETTINGS_KEY]: { keepPickerOpen: true, defaultScope: 'base-sub' }
   };
   const store = await readStore();
   assert.equal(store.rules.length, 1);
   assert.equal(store.rules[0].host, 'example.com');
   assert.deepEqual(store.whitelist, ['example.com']);
-  assert.deepEqual(await readSettings(), { keepPickerOpen: true });
+  assert.deepEqual(await readSettings(), { keepPickerOpen: true, defaultScope: 'base-sub' });
+
+  stored = { [SETTINGS_KEY]: { defaultScope: 'nope' } };
+  assert.deepEqual(await readSettings(), { keepPickerOpen: false, defaultScope: 'current' });
 });
 
 test('selector heuristics ignore volatile ids and classes', () => {

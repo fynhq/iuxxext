@@ -86,12 +86,6 @@
   "zapButtonTitle": {
     "message": "临时隐藏元素，刷新页面后恢复"
   },
-  "pickerHint": {
-    "message": "点击元素，调整范围后确认"
-  },
-  "pickerHintShortcut": {
-    "message": "快捷键 Ctrl+Alt+X（macOS：Ctrl+Cmd+X）"
-  },
   "pickerHintWhitelisted": {
     "message": "本站屏蔽已关闭，临时隐藏仍可使用。"
   },
@@ -284,6 +278,57 @@
   "scopeGlobal": {
     "message": "所有网站"
   },
+  "scopeCurrent": {
+    "message": "当前域名"
+  },
+  "scopeBase": {
+    "message": "主域名"
+  },
+  "scopeRoot": {
+    "message": "主域名和子域名"
+  },
+  "scopeCurrentSub": {
+    "message": "当前域名和子域名"
+  },
+  "defaultScopeLabel": {
+    "message": "默认范围"
+  },
+  "defaultScopeHint": {
+    "message": "选择元素时默认应用的范围。"
+  },
+  "disableAll": {
+    "message": "全部停用"
+  },
+  "enableAll": {
+    "message": "全部启用"
+  },
+  "disableAllTitle": {
+    "message": "停用 $1 的全部规则"
+  },
+  "enableAllTitle": {
+    "message": "启用 $1 的全部规则"
+  },
+  "deleteAll": {
+    "message": "全部删除"
+  },
+  "deleteAllTitle": {
+    "message": "删除 $1 的全部规则"
+  },
+  "groupDeleteConfirm": {
+    "message": "删除 $1 的 $2 条规则？"
+  },
+  "groupDeleted": {
+    "message": "已删除 $1 条规则。"
+  },
+  "groupEnabled": {
+    "message": "已启用 $1 条规则。"
+  },
+  "groupDisabled": {
+    "message": "已停用 $1 条规则。"
+  },
+  "siblingEdge": {
+    "message": "没有更多同级元素。"
+  },
   "allSites": {
     "message": "所有网站"
   },
@@ -441,7 +486,7 @@
     "message": "屏蔽此范围（Enter）"
   },
   "pickerHintBar": {
-    "message": "↑ 扩大 · ↓ 缩小 · Enter 屏蔽 · Esc 退出"
+    "message": "Shift+←/→ 同级选择 · ↑ 扩大 · ↓ 缩小 · Enter 屏蔽 · Esc 退出"
   },
   "outermostRange": {
     "message": "已经是最外层范围。"

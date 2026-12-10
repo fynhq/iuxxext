@@ -66,6 +66,17 @@
           <input id="keep-open" type="checkbox">
           <span data-i18n="keepPickerOpen">Keep picker open after blocking</span>
         </label>
+        <div class="setting-row">
+          <label class="setting-label" for="default-scope" data-i18n="defaultScopeLabel">Default scope</label>
+          <select id="default-scope" class="select">
+            <option value="current" data-i18n="scopeCurrent">Current domain</option>
+            <option value="base" data-i18n="scopeBase">Base domain</option>
+            <option value="base-sub" data-i18n="scopeRoot">Base domain + subdomains</option>
+            <option value="current-sub" data-i18n="scopeCurrentSub">Current domain + subdomains</option>
+            <option value="global" data-i18n="scopeGlobal">All sites</option>
+          </select>
+        </div>
+        <p class="card-hint setting-hint" data-i18n="defaultScopeHint">Scope selected by default when picking an element.</p>
         <p id="behavior-status" class="status" role="status"></p>
       </section>
 

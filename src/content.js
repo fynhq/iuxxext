@@ -22,6 +22,10 @@
     selectorTargetsRoot,
     makeId,
     describeElement,
+    baseDomainOf,
+    normalizePickScope,
+    ruleTargetForScope,
+    PICK_SCOPES,
     t
   } = IUXX;
 
@@ -35,7 +39,7 @@
 
   let activeSelectors = [];
   let whitelisted = false;
-  let settings = { keepPickerOpen: false };
+  let settings = { keepPickerOpen: false, defaultScope: 'current' };
   let picker = null;
   let notice = null;
   let syncToken = 0;
@@ -733,6 +737,14 @@
   const MAX_SELECTOR_LENGTH = IUXX.MAX_SELECTOR_LENGTH;
   const { generateSelector, generateBroadSelector } = IUXX_SELECTOR;
 
+  function pickScopeLabel(value) {
+    if (value === 'base') return t('scopeBase');
+    if (value === 'base-sub') return t('scopeRoot');
+    if (value === 'current-sub') return t('scopeCurrentSub');
+    if (value === 'global') return t('scopeGlobal');
+    return t('scopeCurrent');
+  }
+
   function createPicker(options) {
     const mode = options.mode === 'zap' ? 'zap' : 'block';
     const root = document.createElement(HOST_TAG);
@@ -852,14 +864,23 @@
       scopeSelect = document.createElement('select');
       scopeSelect.className = 'panel-select';
       scopeSelect.setAttribute('aria-label', t('applyScope'));
-      for (const value of ['host', 'domain', 'global']) {
+      const baseHost = baseDomainOf(hostname);
+      const scopeChoices = PICK_SCOPES.filter((value) => (
+        (value !== 'base' && value !== 'base-sub') || baseHost !== hostname
+      ));
+      for (const value of scopeChoices) {
         const option = document.createElement('option');
         option.value = value;
-        option.textContent = value === 'host'
-          ? t('scopeHost')
-          : (value === 'domain' ? t('scopeDomain') : t('scopeGlobal'));
+        option.textContent = pickScopeLabel(value);
         scopeSelect.appendChild(option);
       }
+      const preferred = normalizePickScope(settings.defaultScope);
+      const preferredFallback = preferred === 'base'
+        ? 'current'
+        : (preferred === 'base-sub' ? 'current-sub' : preferred);
+      scopeSelect.value = scopeChoices.includes(preferred)
+        ? preferred
+        : (scopeChoices.includes(preferredFallback) ? preferredFallback : scopeChoices[0]);
       pathCheck = document.createElement('input');
       pathCheck.type = 'checkbox';
       const pathLabel = document.createElement('label');
@@ -1337,6 +1358,31 @@
       recomputeSelection();
     }
 
+    function siblingElement(el, direction) {
+      let node = direction < 0 ? el.previousElementSibling : el.nextElementSibling;
+      while (node && (!node.isConnected || !isPageElement(node))) {
+        node = direction < 0 ? node.previousElementSibling : node.nextElementSibling;
+      }
+      return node;
+    }
+
+    function shiftRange(direction) {
+      if (!selection || saving) return;
+      const el = currentElement();
+      if (!el || !el.isConnected) return;
+      const sibling = siblingElement(el, direction);
+      if (!sibling) {
+        showMessage(t('siblingEdge'));
+        return;
+      }
+      selection = [sibling];
+      baseInShadow = false;
+      selectionInShadow = false;
+      hoverInfo = null;
+      showMessage('');
+      recomputeSelection();
+    }
+
     function resetSelection() {
       if (!selection || saving) return;
       selection = null;
@@ -1376,7 +1422,7 @@
         return;
       }
 
-      const scope = scopeSelect.value;
+      const target = ruleTargetForScope(scopeSelect.value, hostname);
       const path = selectedPath;
       const preview = describeElement(el);
       saving = true;
@@ -1387,10 +1433,10 @@
       try {
         result = await sendMessageWithRetry({
           type: 'ADD_RULE',
-          hostname,
+          hostname: target.host,
           selector,
           preview,
-          scope,
+          scope: target.scope,
           path
         }, 2, 2500);
       } catch (error) {
@@ -1650,7 +1696,11 @@
         return;
       }
       if (!selection || isOwnEvent(event)) return;
-      if (event.key === 'ArrowUp') {
+      if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        shiftRange(event.key === 'ArrowLeft' ? -1 : 1);
+      } else if (event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopImmediatePropagation();
         growRange();

@@ -174,6 +174,65 @@ test('updating a rule to a non-whitelisted host succeeds', async () => {
   assert.equal(stored[RULES_KEY].rules[0].selector, '.promo');
 });
 
+test('host toggling only touches rules anchored to that host', async () => {
+  seed([], [
+    { ...baseRule, id: 'r1', host: 'a.com', scope: 'host' },
+    { ...baseRule, id: 'r2', host: 'a.com', scope: 'domain', selector: '#promo' },
+    { ...baseRule, id: 'r3', host: 'b.com', scope: 'host' },
+    { ...baseRule, id: 'r4', host: '*', scope: 'global' }
+  ]);
+  const result = await send({ type: 'SET_HOST_ENABLED', host: 'a.com', enabled: false });
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, 2);
+  const rules = stored[RULES_KEY].rules;
+  assert.equal(rules.find((rule) => rule.id === 'r1').enabled, false);
+  assert.equal(rules.find((rule) => rule.id === 'r2').enabled, false);
+  assert.equal(rules.find((rule) => rule.id === 'r3').enabled, true);
+  assert.equal(rules.find((rule) => rule.id === 'r4').enabled, true);
+});
+
+test('global toggling only touches rules without a host anchor', async () => {
+  seed([], [
+    { ...baseRule, id: 'r1', host: 'a.com', scope: 'host' },
+    { ...baseRule, id: 'r4', host: '*', scope: 'global' }
+  ]);
+  const result = await send({ type: 'SET_HOST_ENABLED', host: '*', enabled: false });
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, 1);
+  const rules = stored[RULES_KEY].rules;
+  assert.equal(rules.find((rule) => rule.id === 'r1').enabled, true);
+  assert.equal(rules.find((rule) => rule.id === 'r4').enabled, false);
+});
+
+test('host removal can be undone by restoring the removed rules', async () => {
+  seed([], [
+    { ...baseRule, id: 'r1', host: 'a.com', scope: 'host' },
+    { ...baseRule, id: 'r2', host: 'a.com', scope: 'domain', selector: '#promo' },
+    { ...baseRule, id: 'r3', host: 'b.com', scope: 'host' }
+  ]);
+  const removed = await send({ type: 'REMOVE_HOST_RULES', host: 'a.com' });
+  assert.equal(removed.ok, true);
+  assert.deepEqual(removed.removed.map((rule) => rule.id).sort(), ['r1', 'r2']);
+  assert.deepEqual(stored[RULES_KEY].rules.map((rule) => rule.id), ['r3']);
+
+  const restored = await send({ type: 'RESTORE_RULES', rules: removed.removed });
+  assert.equal(restored.ok, true);
+  assert.equal(restored.added, 2);
+  assert.deepEqual(stored[RULES_KEY].rules.map((rule) => rule.id).sort(), ['r1', 'r2', 'r3']);
+});
+
+test('restoring rules skips ones that already exist', async () => {
+  seed([], [{ ...baseRule, id: 'r1', host: 'a.com', scope: 'host' }]);
+  const restored = await send({
+    type: 'RESTORE_RULES',
+    rules: [{ ...baseRule, id: 'r1', host: 'a.com', scope: 'host' }]
+  });
+  assert.equal(restored.ok, true);
+  assert.equal(restored.added, 0);
+  assert.equal(restored.skipped, 1);
+  assert.equal(stored[RULES_KEY].rules.length, 1);
+});
+
 test('a valid empty replace backup clears rules and exceptions', async () => {
   seed(['example.com'], [baseRule]);
   const result = await send({

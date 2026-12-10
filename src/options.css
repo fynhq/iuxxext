@@ -240,6 +240,25 @@ main {
   line-height: 1.5;
 }
 
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.setting-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.setting-hint {
+  margin: 6px 0 0;
+}
+
 .status.error {
   color: var(--accent);
 }
@@ -675,6 +694,45 @@ main {
   white-space: nowrap;
 }
 
+.domain-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.domain-act {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.domain-act:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.domain-act.danger {
+  color: var(--accent);
+}
+
+.domain-act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.domain-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .domain-body {
   padding: 2px 0;
 }
@@ -942,7 +1000,8 @@ main {
   .primary,
   .ghost,
   .file-btn,
-  .rule-act {
+  .rule-act,
+  .domain-act {
     min-height: 40px;
   }
 
