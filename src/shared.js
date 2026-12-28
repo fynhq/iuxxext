@@ -14,6 +14,7 @@
   const MAX_SELECTOR_LENGTH = 1024;
   const MAX_PATH_LENGTH = 200;
   const MAX_PREVIEW_LENGTH = 120;
+  const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
   const SCOPES = ['host', 'domain', 'global'];
   const PICK_SCOPES = ['current', 'current-sub', 'base', 'base-sub', 'global'];
   const DEFAULT_SETTINGS = Object.freeze({ keepPickerOpen: false, defaultScope: 'current' });
@@ -36,6 +37,8 @@
     'com.ar', 'net.ar', 'org.ar', 'gob.ar', 'edu.ar',
     'com.tr', 'net.tr', 'org.tr', 'gov.tr', 'edu.tr', 'av.tr', 'bel.tr', 'biz.tr', 'gen.tr', 'info.tr', 'k12.tr', 'name.tr', 'web.tr',
     'com.sg', 'net.sg', 'org.sg', 'edu.sg', 'gov.sg', 'per.sg',
+    'com.pl', 'net.pl', 'org.pl', 'edu.pl', 'gov.pl', 'waw.pl',
+    'com.ua', 'net.ua', 'org.ua', 'edu.ua', 'gov.ua', 'in.ua',
     'com.my', 'net.my', 'org.my', 'gov.my', 'edu.my', 'name.my',
     'co.id', 'net.id', 'org.id', 'web.id', 'go.id', 'ac.id', 'sch.id', 'mil.id', 'or.id', 'biz.id', 'my.id',
     'co.th', 'in.th', 'or.th', 'ac.th', 'go.th', 'net.th', 'mi.th',
@@ -48,14 +51,41 @@
     'surge.sh', 'readthedocs.io'
   ]);
 
-  function baseDomainOf(hostname) {
+  const SINGLE_LABEL_SUFFIXES = new Set([
+    'com', 'org', 'net', 'edu', 'gov', 'mil', 'int', 'info', 'biz', 'name', 'pro',
+    'io', 'app', 'dev', 'ai', 'me', 'tv', 'xyz', 'online', 'site', 'tech', 'store',
+    'cloud', 'digital', 'services', 'solutions', 'today', 'world', 'life', 'live',
+    'news', 'blog', 'shop', 'art', 'mobi', 'asia', 'cat', 'coop', 'jobs', 'museum',
+    'tel', 'travel', 'xxx'
+  ]);
+
+  function baseDomainInfo(hostname) {
     const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
-    if (!host || host.includes(':')) return host;
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return host;
+    if (!host || host.includes(':')) return { domain: host, reliable: false, publicSuffix: false };
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || !host.includes('.')) {
+      return { domain: host, reliable: true, publicSuffix: false };
+    }
     const parts = host.split('.');
-    if (parts.length <= 2) return host;
-    const suffixLength = MULTI_LABEL_SUFFIXES.has(parts.slice(-2).join('.')) ? 3 : 2;
-    return parts.length > suffixLength ? parts.slice(-suffixLength).join('.') : host;
+    const suffix = parts.slice(-2).join('.');
+    if (MULTI_LABEL_SUFFIXES.has(suffix)) {
+      if (parts.length <= 2) return { domain: '', reliable: false, publicSuffix: true };
+      return { domain: parts.slice(-3).join('.'), reliable: true, publicSuffix: false };
+    }
+    if (parts.length === 2) {
+      return {
+        domain: host,
+        reliable: SINGLE_LABEL_SUFFIXES.has(parts[1]),
+        publicSuffix: false
+      };
+    }
+    if (SINGLE_LABEL_SUFFIXES.has(parts[parts.length - 1])) {
+      return { domain: parts.slice(-2).join('.'), reliable: true, publicSuffix: false };
+    }
+    return { domain: host, reliable: false, publicSuffix: false };
+  }
+
+  function baseDomainOf(hostname) {
+    return baseDomainInfo(hostname).domain;
   }
 
   function normalizePickScope(value) {
@@ -101,22 +131,35 @@
     return host;
   }
 
-  function normalizePath(input) {
-    if (typeof input !== 'string') return '';
+  function normalizePathResult(input) {
+    if (input === undefined || input === null) return { ok: true, value: '', error: '', stripped: false };
+    if (typeof input !== 'string') return { ok: false, value: '', error: 'invalid', stripped: false };
     let value = input.trim();
-    if (!value) return '';
-    if (value === '*') return '*';
+    if (!value) return { ok: true, value: '', error: '', stripped: false };
+    if (value === '*') return { ok: true, value: '*', error: '', stripped: false };
+    if (/[\r\n\t\0]/.test(value)) return { ok: false, value: '', error: 'invalid', stripped: false };
     if (/^https?:\/\//i.test(value)) {
       try {
         value = new URL(value).pathname || '/';
       } catch {
-        return '';
+        return { ok: false, value: '', error: 'invalid', stripped: false };
       }
     }
+    const suffixIndex = value.search(/[?#]/);
+    const stripped = suffixIndex !== -1;
+    if (stripped) value = value.slice(0, suffixIndex);
+    if (!value) return { ok: true, value: '', error: '', stripped };
     if (!value.startsWith('/')) value = '/' + value;
-    value = value.replace(/[\r\n\t]/g, '').slice(0, MAX_PATH_LENGTH);
-    if (value === '/') return '';
-    return value;
+    if (value.length > MAX_PATH_LENGTH) {
+      return { ok: false, value: '', error: 'tooLong', stripped };
+    }
+    if (value === '/') return { ok: true, value: '', error: '', stripped };
+    return { ok: true, value, error: '', stripped };
+  }
+
+  function normalizePath(input) {
+    const result = normalizePathResult(input);
+    return result.ok ? result.value : '';
   }
 
   function ruleMatchesPath(rule, pathname) {
@@ -174,30 +217,108 @@
     return SCOPES.includes(value) ? value : 'host';
   }
 
+  function splitTopLevelSelectorList(selector) {
+    const parts = [];
+    let start = 0;
+    let roundDepth = 0;
+    let squareDepth = 0;
+    let quote = '';
+    for (let index = 0; index < selector.length; index += 1) {
+      const char = selector[index];
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (quote) {
+        if (char === quote) quote = '';
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        quote = char;
+      } else if (char === '(') {
+        roundDepth += 1;
+      } else if (char === ')') {
+        roundDepth = Math.max(0, roundDepth - 1);
+      } else if (char === '[') {
+        squareDepth += 1;
+      } else if (char === ']') {
+        squareDepth = Math.max(0, squareDepth - 1);
+      } else if (char === ',' && roundDepth === 0 && squareDepth === 0) {
+        parts.push(selector.slice(start, index));
+        start = index + 1;
+      }
+    }
+    parts.push(selector.slice(start));
+    return parts;
+  }
+
+  function selectorHasWholePageRisk(selector) {
+    if (typeof selector !== 'string') return true;
+    const value = selector.trim();
+    if (!value) return true;
+    const parts = splitTopLevelSelectorList(value);
+    if (parts.length > 1) return parts.some((part) => selectorHasWholePageRisk(part));
+    if (/(^|,)\s*(?:\*|html|body|:root)(?![\w-])\s*$/i.test(value)) return true;
+    const root = '(?:html|body|:root)(?![\\w-])';
+    const qualifiers = '(?:(?:[.#][\\w-]+)|(?:\\[[^\\]]*\\])|(?::[\\w-]+(?:\\([^)]*\\))?))*';
+    const terminalRoot = new RegExp(`(?:^|[,>+~]|\\s)${root}${qualifiers}\\s*(?:::[\\w-]+)?\\s*$`, 'i');
+    if (terminalRoot.test(value)) return true;
+    if (/(?:^|[,>+~]|\s):(?:is|where)\([^)]*(?:html|body|:root)[^)]*\)\s*$/i.test(value)) return true;
+    const broadRoot = new RegExp(`(^|,)\\s*(?:${root}${qualifiers}\\s*(?:>|\\s)\\s*)+\\*(?:\\s*(?::(?:is|where|not|nth-child|nth-last-child|first-child|last-child|only-child)\\([^)]*\\)|::[\\w-]+))*\\s*$`, 'i');
+    return broadRoot.test(value);
+  }
+
   function selectorIsStorable(selector) {
     if (typeof selector !== 'string') return false;
     const value = selector.trim();
     if (!value || value.length > MAX_SELECTOR_LENGTH) return false;
     if (/[{}]/.test(value)) return false;
     if (/[\r\n\0]/.test(value)) return false;
-    return true;
+    return !selectorHasWholePageRisk(value);
   }
 
   let testDocument = null;
+  let testTopLevel = [];
+  let testLeaves = [];
+
+  function prepareSelectorTestDocument() {
+    if (testDocument) return;
+    testDocument = document.implementation.createHTMLDocument('');
+    const make = (tag, parent) => {
+      const node = testDocument.createElement(tag);
+      parent.appendChild(node);
+      return node;
+    };
+    const header = make('header', testDocument.body);
+    const main = make('main', testDocument.body);
+    const aside = make('aside', testDocument.body);
+    const footer = make('footer', testDocument.body);
+    testTopLevel = [header, main, aside, footer];
+    const heading = make('h1', header);
+    const paragraph = make('p', main);
+    const link = make('a', main);
+    const button = make('button', aside);
+    const label = make('span', footer);
+    testLeaves = [heading, paragraph, link, button, label];
+  }
 
   function selectorTargetsRoot(selector) {
-    if (typeof document === 'undefined' || !document.implementation) return false;
-    if (typeof selector !== 'string' || !selector) return true;
-    if (/(^|,)\s*(?:html|body)(?=[.#\[:]|$)/i.test(selector)) return true;
-    if (!testDocument) {
-      testDocument = document.implementation.createHTMLDocument('');
-      testDocument.body.appendChild(testDocument.createElement('div'));
+    if (typeof document === 'undefined' || !document.implementation) {
+      return selectorHasWholePageRisk(selector);
     }
+    if (typeof selector !== 'string' || !selector || selectorHasWholePageRisk(selector)) return true;
+    prepareSelectorTestDocument();
     try {
-      for (const node of testDocument.querySelectorAll(selector)) {
+      const nodes = Array.from(testDocument.querySelectorAll(selector));
+      const matched = new Set(nodes);
+      for (const node of nodes) {
         if (node === testDocument.documentElement || node === testDocument.body) return true;
       }
-      return false;
+      const topMatches = testTopLevel.filter((node) => matched.has(node)).length;
+      if (topMatches === testTopLevel.length || (topMatches >= 3 && topMatches === testTopLevel.length - 1)) {
+        return true;
+      }
+      return testLeaves.length > 0 && testLeaves.every((node) => matched.has(node));
     } catch {
       return true;
     }
@@ -217,7 +338,9 @@
     const selector = String(raw.selector || '').trim();
     if (!selectorIsStorable(selector)) return null;
 
-    const path = normalizePath(raw.path);
+    const pathResult = normalizePathResult(raw.path);
+    if (!pathResult.ok) return null;
+    const path = pathResult.value;
     const createdAt = Number.isFinite(raw.createdAt) && raw.createdAt > 0
       ? raw.createdAt
       : Date.now();
@@ -370,17 +493,24 @@
     }
 
     let rules = [];
+    let skipped = 0;
     if (Array.isArray(payload.rules)) {
       const ids = new Set();
       const keys = new Set();
       for (const item of payload.rules) {
         let rule = normalizeRule(item);
-        if (!rule) continue;
+        if (!rule) {
+          skipped += 1;
+          continue;
+        }
         if (ids.has(rule.id)) {
           rule = { ...rule, id: makeId('rule') };
         }
         const key = ruleKey(rule);
-        if (keys.has(key)) continue;
+        if (keys.has(key)) {
+          skipped += 1;
+          continue;
+        }
         ids.add(rule.id);
         keys.add(key);
         rules.push(rule);
@@ -388,7 +518,12 @@
     } else if (payload.rules === undefined &&
         !('format' in payload) && !('version' in payload) &&
         !('whitelist' in payload) && !('settings' in payload)) {
+      const legacyMetaKeys = new Set(['rules', 'whitelist', 'settings', 'format', 'version', 'exportedAt']);
+      const candidates = Object.entries(payload).reduce((sum, [host, list]) => (
+        sum + (!legacyMetaKeys.has(host) && Array.isArray(list) ? list.length : 0)
+      ), 0);
       rules = normalizeLegacyRules(payload);
+      skipped = Math.max(0, candidates - rules.length);
     } else {
       throw new Error('invalid backup');
     }
@@ -405,8 +540,103 @@
 
     return {
       rules,
+      skipped,
       whitelist: normalizeWhitelist(payload.whitelist),
       settings
+    };
+  }
+
+  function utf8ByteLength(text) {
+    return new TextEncoder().encode(String(text || '')).byteLength;
+  }
+
+  function backupSizeError(bytes) {
+    const error = new Error('Backup exceeds the UTF-8 byte budget');
+    error.code = 'backupTooLarge';
+    error.bytes = bytes;
+    error.limit = MAX_BACKUP_BYTES;
+    return error;
+  }
+
+  function createBackupPayload(store, settings, exportedAt) {
+    return {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: exportedAt || new Date().toISOString(),
+      rules: Array.isArray(store && store.rules) ? store.rules : [],
+      whitelist: Array.isArray(store && store.whitelist) ? store.whitelist : [],
+      settings: settings || { ...DEFAULT_SETTINGS }
+    };
+  }
+
+  function serializeBackup(store, settings, exportedAt) {
+    const text = JSON.stringify(createBackupPayload(store, settings, exportedAt), null, 2);
+    const bytes = utf8ByteLength(text);
+    if (bytes > MAX_BACKUP_BYTES) throw backupSizeError(bytes);
+    return text;
+  }
+
+  function decodeBackupText(text) {
+    const bytes = utf8ByteLength(text);
+    if (bytes > MAX_BACKUP_BYTES) throw backupSizeError(bytes);
+    try {
+      const data = JSON.parse(text);
+      return { data, parsed: normalizeBackup(data), bytes };
+    } catch (error) {
+      if (error && error.code === 'backupTooLarge') throw error;
+      const invalid = new Error('Invalid backup');
+      invalid.code = 'invalidBackup';
+      throw invalid;
+    }
+  }
+
+  function planImportBackup(store, parsed, mode) {
+    const replace = mode === 'replace';
+    if (replace && parsed.rules.length === 0 && Number(parsed.skipped) > 0) {
+      return { ok: false, error: 'invalid', added: 0, skipped: parsed.skipped };
+    }
+    const currentRules = Array.isArray(store && store.rules) ? store.rules : [];
+    const currentWhitelist = Array.isArray(store && store.whitelist) ? store.whitelist : [];
+    const rules = replace ? [] : currentRules.slice();
+    const existingIds = new Set(rules.map((rule) => rule.id));
+    const existingKeys = new Set(rules.map(ruleKey));
+    let added = 0;
+    let skipped = Number.isInteger(parsed.skipped) ? parsed.skipped : 0;
+    let limitError = '';
+
+    for (const source of parsed.rules) {
+      const rule = { ...source };
+      const key = ruleKey(rule);
+      if (existingKeys.has(key)) {
+        skipped += 1;
+        continue;
+      }
+      if (rules.length >= MAX_RULES_TOTAL ||
+          countAnchorRules(rules, rule.host) >= MAX_RULES_PER_ANCHOR) {
+        skipped += 1;
+        if (replace && !limitError) {
+          limitError = rules.length >= MAX_RULES_TOTAL ? 'limitTotal' : 'limit';
+        }
+        continue;
+      }
+      if (!rule.id || existingIds.has(rule.id)) rule.id = makeId();
+      rules.push(rule);
+      existingIds.add(rule.id);
+      existingKeys.add(key);
+      added += 1;
+    }
+
+    if (limitError) return { ok: false, error: limitError, added: 0, skipped };
+
+    const mergedWhitelist = new Set(replace ? [] : currentWhitelist);
+    for (const domain of parsed.whitelist) mergedWhitelist.add(domain);
+    return {
+      ok: true,
+      rules,
+      whitelist: normalizeWhitelist(Array.from(mergedWhitelist)),
+      added,
+      skipped,
+      total: rules.length
     };
   }
 
@@ -477,6 +707,64 @@
     return (Array.isArray(rules) ? rules : []).filter((rule) => (
       rule.scope !== 'global' && rule.host === host
     )).length;
+  }
+
+  function relatedAnchorStats(rules, hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    const base = baseDomainOf(host);
+    const anchors = new Map();
+    for (const rule of Array.isArray(rules) ? rules : []) {
+      if (!rule) continue;
+      const global = rule.scope === 'global';
+      const related = global || rule.host === host || rule.host === base ||
+        (rule.scope === 'domain' && ruleMatchesHost(rule, host));
+      if (!related) continue;
+      const anchor = global ? '*' : rule.host;
+      const priority = !global && rule.host === host ? 2 : (global ? 0 : 1);
+      const current = anchors.get(anchor) || { host: anchor, count: 0, priority };
+      current.count += 1;
+      anchors.set(anchor, current);
+    }
+    const ordered = Array.from(anchors.values()).sort((a, b) => (
+      b.count - a.count || b.priority - a.priority || a.host.localeCompare(b.host)
+    ));
+    const best = ordered[0] || { host, count: 0, priority: 2 };
+    return {
+      host: best.host,
+      count: best.count,
+      anchors: ordered.map(({ host: anchor, count }) => ({ host: anchor, count }))
+    };
+  }
+
+  function pluralMessageKey(base, count) {
+    return count === 1 ? base + 'One' : base;
+  }
+
+  function pickerKeyAction(key, mode, hasTarget, hasSelection) {
+    if (key === 'Escape') return 'exit';
+    if (mode === 'zap') {
+      return (key === 'Delete' || key === 'Backspace') && hasTarget ? 'zap' : null;
+    }
+    if (key === 'ArrowLeft') return hasTarget ? 'previous' : null;
+    if (key === 'ArrowRight') return hasTarget ? 'next' : null;
+    if (key === 'ArrowUp') return hasSelection ? 'grow' : null;
+    if (key === 'ArrowDown') return hasSelection ? 'shrink' : null;
+    if (key === 'Enter' || key === ' ') {
+      if (hasSelection && key === 'Enter') return 'confirm';
+      if (!hasSelection && hasTarget) return 'select';
+    }
+    return null;
+  }
+
+  function undoLatest(entries, restore) {
+    if (!Array.isArray(entries) || !entries.length || typeof restore !== 'function') {
+      return { ok: false, reason: 'empty', remaining: 0 };
+    }
+    const entry = entries[entries.length - 1];
+    const result = restore(entry);
+    if (result === false) return { ok: false, reason: 'failed', remaining: entries.length };
+    entries.pop();
+    return { ok: true, restored: result !== 'missing', remaining: entries.length };
   }
 
   const EPHEMERAL_CLASSES = new Set([
@@ -640,20 +928,40 @@
       arm(duration);
     }
 
+    function showStaleResult(message) {
+      text.textContent = `${text.textContent} ${message}`.trim();
+      if (bar) bar.classList.remove('hidden');
+      if (!action) button.disabled = true;
+      arm(6000);
+    }
+
     if (button) {
       button.addEventListener('click', async () => {
         if (!action || button.disabled) return;
         const current = action;
+        clearTimeout(timer);
+        timer = 0;
         button.disabled = true;
         try {
-          const ok = await current();
-          if (ok === false) throw new Error('failed');
-          action = null;
-          text.textContent = t('undone');
-          arm(2600);
+          const result = await current();
+          if (result === false) throw new Error('failed');
+          const message = result && typeof result === 'object' && result.message
+            ? result.message
+            : (typeof result === 'string' && result ? result : t('undone'));
+          if (action === current) {
+            action = null;
+            text.textContent = message;
+            arm(3600);
+          } else {
+            showStaleResult(message);
+          }
         } catch {
-          text.textContent = t('undoFailed');
-          button.disabled = false;
+          if (action === current) {
+            text.textContent = t('undoFailed');
+            button.disabled = false;
+          } else {
+            showStaleResult(t('undoFailed'));
+          }
         }
       });
     }
@@ -695,15 +1003,18 @@
     MAX_SELECTOR_LENGTH,
     MAX_PATH_LENGTH,
     MAX_PREVIEW_LENGTH,
+    MAX_BACKUP_BYTES,
     SCOPES,
     PICK_SCOPES,
     DEFAULT_SETTINGS,
     hostOfUrl,
     normalizeDomain,
     normalizePath,
+    normalizePathResult,
     normalizeScope,
     normalizePickScope,
     baseDomainOf,
+    baseDomainInfo,
     ruleTargetForScope,
     normalizeRule,
     ruleKey,
@@ -711,7 +1022,13 @@
     normalizeRulesPayload,
     normalizeWhitelist,
     normalizeBackup,
+    utf8ByteLength,
+    createBackupPayload,
+    serializeBackup,
+    decodeBackupText,
+    planImportBackup,
     selectorIsStorable,
+    selectorHasWholePageRisk,
     selectorTargetsRoot,
     stableId,
     makeId,
@@ -727,6 +1044,10 @@
     safeCssSelector,
     buildCss,
     countAnchorRules,
+    relatedAnchorStats,
+    pluralMessageKey,
+    pickerKeyAction,
+    undoLatest,
     matchingWhitelist,
     isWhitelisted,
     readStore,

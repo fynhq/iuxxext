@@ -9,6 +9,7 @@ const {
   normalizeRule,
   ruleKey,
   normalizeBackup,
+  planImportBackup,
   normalizeScope,
   normalizeWhitelist,
   readSettings,
@@ -164,30 +165,60 @@ ensureMenus();
 enqueueWrite(() => refreshUiCache());
 
 if (menus && menus.onClicked) {
-  menus.onClicked.addListener((info, tab) => {
+  menus.onClicked.addListener(async (info, tab) => {
     if (!tab || typeof tab.id !== 'number') return;
     const source = typeof info.frameId === 'number' && info.frameId > 0 ? 'menu-frame' : 'menu';
-    if (info.menuItemId === MENU_BLOCK_ID) openPicker(tab.id, 'block', source);
-    else if (info.menuItemId === MENU_ZAP_ID) openPicker(tab.id, 'zap', source);
+    let result = null;
+    if (info.menuItemId === MENU_BLOCK_ID) result = await openPicker(tab.id, 'block', source);
+    else if (info.menuItemId === MENU_ZAP_ID) result = await openPicker(tab.id, 'zap', source);
+    if (result && !result.ok && result.error !== 'whitelisted') {
+      await reportPickerFailure(tab.id);
+    }
   });
 }
 
 if (api.commands && api.commands.onCommand) {
   api.commands.onCommand.addListener(async (command) => {
     if (command !== 'start-picker') return;
+    let tab = null;
     try {
-      const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-      if (tab && typeof tab.id === 'number') openPicker(tab.id, 'block', 'command');
+      [tab] = await api.tabs.query({ active: true, currentWindow: true });
+      if (tab && typeof tab.id === 'number') {
+        const result = await openPicker(tab.id, 'block', 'command');
+        if (!result.ok && result.error !== 'whitelisted') await reportPickerFailure(tab.id);
+      }
     } catch {
+      if (tab && typeof tab.id === 'number') await reportPickerFailure(tab.id);
     }
   });
+}
+
+async function reportPickerFailure(tabId) {
+  const text = t('pickerStartFailed');
+  try {
+    const response = await api.tabs.sendMessage(tabId, { type: 'SHOW_NOTICE', text });
+    if (response && response.ok) return;
+  } catch {
+  }
+  try {
+    if (api.notifications && typeof api.notifications.create === 'function') {
+      await api.notifications.create({
+        type: 'basic',
+        iconUrl: 'icons/icon.svg',
+        title: t('extensionName'),
+        message: text
+      });
+    }
+  } catch {
+  }
 }
 
 async function openPicker(tabId, mode, source) {
   const message = { type: 'START_PICKER', mode, source };
   try {
-    await api.tabs.sendMessage(tabId, message);
-    return;
+    const response = await api.tabs.sendMessage(tabId, message);
+    if (response && response.ok) return { ok: true };
+    return { ok: false, error: (response && response.error) || 'start' };
   } catch {
   }
   try {
@@ -195,8 +226,15 @@ async function openPicker(tabId, mode, source) {
       target: { tabId, frameIds: [0] },
       files: ['shared.js', 'selector.js', 'content.js']
     });
-    await api.tabs.sendMessage(tabId, message);
   } catch {
+    return { ok: false, error: 'inject' };
+  }
+  try {
+    const response = await api.tabs.sendMessage(tabId, message);
+    if (response && response.ok) return { ok: true };
+    return { ok: false, error: (response && response.error) || 'start' };
+  } catch {
+    return { ok: false, error: 'start' };
   }
 }
 
@@ -255,6 +293,11 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'RESTORE_RULES') {
     enqueueWrite(() => restoreRules(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
+    return true;
+  }
+
+  if (message.type === 'SET_SETTING') {
+    enqueueWrite(() => setSetting(message)).then(sendResponse, () => sendResponse({ ok: false, error: 'storage' }));
     return true;
   }
 
@@ -386,14 +429,20 @@ function ruleBelongsToHost(rule, host) {
   return rule.scope !== 'global' && rule.host === host;
 }
 
+function requestedRuleIds(message) {
+  if (!Array.isArray(message.ruleIds)) return null;
+  return new Set(message.ruleIds.map((id) => String(id || '')));
+}
+
 async function setHostEnabled(message) {
   const host = hostTarget(message.host);
   if (!host) return { ok: false, error: 'invalid' };
   const enabled = message.enabled !== false;
   const store = await readStore();
+  const ruleIds = requestedRuleIds(message);
   let updated = 0;
   for (const rule of store.rules) {
-    if (!ruleBelongsToHost(rule, host)) continue;
+    if (!ruleBelongsToHost(rule, host) || (ruleIds && !ruleIds.has(rule.id))) continue;
     if ((rule.enabled !== false) === enabled) continue;
     rule.enabled = enabled;
     updated += 1;
@@ -406,9 +455,11 @@ async function removeHostRules(message) {
   const host = hostTarget(message.host);
   if (!host) return { ok: false, error: 'invalid' };
   const store = await readStore();
-  const removed = store.rules.filter((rule) => ruleBelongsToHost(rule, host));
+  const ruleIds = requestedRuleIds(message);
+  const selected = (rule) => ruleBelongsToHost(rule, host) && (!ruleIds || ruleIds.has(rule.id));
+  const removed = store.rules.filter(selected);
   if (!removed.length) return { ok: true, removed: [] };
-  store.rules = store.rules.filter((rule) => !ruleBelongsToHost(rule, host));
+  store.rules = store.rules.filter((rule) => !selected(rule));
   await writeRules(store.rules);
   return { ok: true, removed };
 }
@@ -441,6 +492,23 @@ async function restoreRules(message) {
   return { ok: true, added, skipped };
 }
 
+async function setSetting(message) {
+  const key = String(message.key || '');
+  let value = message.value;
+  if (key === 'keepPickerOpen') {
+    if (typeof value !== 'boolean') return { ok: false, error: 'invalid' };
+  } else if (key === 'defaultScope') {
+    if (!IUXX.PICK_SCOPES.includes(value)) return { ok: false, error: 'invalid' };
+  } else {
+    return { ok: false, error: 'invalid' };
+  }
+  const current = await readSettings();
+  const previous = current[key];
+  const settings = { ...current, [key]: value };
+  await api.storage.local.set({ [SETTINGS_KEY]: settings });
+  return { ok: true, key, value, previous, settings };
+}
+
 async function setWhitelist(message) {
   const domain = normalizeDomain(message.domain);
   if (!domain) return { ok: false, error: 'invalid' };
@@ -463,6 +531,15 @@ async function setWhitelist(message) {
 }
 
 async function importBackup(message) {
+  let bytes = 0;
+  try {
+    bytes = IUXX.utf8ByteLength(JSON.stringify(message.data));
+  } catch {
+    return { ok: false, error: 'invalid' };
+  }
+  if (bytes > IUXX.MAX_BACKUP_BYTES) {
+    return { ok: false, error: 'tooLarge', bytes, limit: IUXX.MAX_BACKUP_BYTES };
+  }
   let parsed;
   try {
     parsed = normalizeBackup(message.data);
@@ -472,39 +549,12 @@ async function importBackup(message) {
 
   const mode = message.mode === 'replace' ? 'replace' : 'merge';
   const store = await readStore();
-  const rules = mode === 'replace' ? [] : store.rules.slice();
-  const whitelist = mode === 'replace' ? [] : store.whitelist.slice();
-  const existingIds = new Set(rules.map((rule) => rule.id));
-  const existingKeys = new Set(rules.map(ruleKey));
-
-  let added = 0;
-  let skipped = 0;
-  for (const source of parsed.rules) {
-    const rule = { ...source };
-    const key = ruleKey(rule);
-    if (existingKeys.has(key)) {
-      skipped += 1;
-      continue;
-    }
-    if (rules.length >= MAX_RULES_TOTAL ||
-        countAnchorRules(rules, rule.host) >= MAX_RULES_PER_ANCHOR) {
-      skipped += 1;
-      continue;
-    }
-    if (!rule.id || existingIds.has(rule.id)) rule.id = IUXX.makeId();
-    rules.push(rule);
-    existingIds.add(rule.id);
-    existingKeys.add(key);
-    added += 1;
-  }
-
-  const mergedWhitelist = new Set(whitelist);
-  for (const domain of parsed.whitelist) mergedWhitelist.add(domain);
-  const finalWhitelist = normalizeWhitelist(Array.from(mergedWhitelist));
+  const plan = planImportBackup(store, parsed, mode);
+  if (!plan.ok) return plan;
 
   const payload = {
-    [RULES_KEY]: { version: 2, rules },
-    [WHITELIST_KEY]: finalWhitelist
+    [RULES_KEY]: { version: 2, rules: plan.rules },
+    [WHITELIST_KEY]: plan.whitelist
   };
   const importedSettings = {};
   if (typeof parsed.settings.keepPickerOpen === 'boolean') {
@@ -522,10 +572,10 @@ async function importBackup(message) {
 
   return {
     ok: true,
-    added,
-    skipped,
-    total: rules.length,
-    whitelist: finalWhitelist.length
+    added: plan.added,
+    skipped: plan.skipped,
+    total: plan.total,
+    whitelist: plan.whitelist.length
   };
 }
 

@@ -86,6 +86,7 @@ require('../src/background.js');
 const {
   RULES_KEY,
   WHITELIST_KEY,
+  SETTINGS_KEY,
   readUiCache,
   isWhitelisted
 } = globalThis.IUXX;
@@ -390,4 +391,135 @@ test('a new document token does not try to remove the old document stylesheet', 
 
   assert.equal(cssCalls.removed.length, 0);
   assert.equal(cssCalls.inserted.length, 2);
+});
+
+test('concurrent field-level setting writes preserve both latest values', async () => {
+  seed([], []);
+  const [keepResult, scopeResult] = await Promise.all([
+    send({ type: 'SET_SETTING', key: 'keepPickerOpen', value: true }),
+    send({ type: 'SET_SETTING', key: 'defaultScope', value: 'base-sub' })
+  ]);
+  assert.equal(keepResult.ok, true);
+  assert.equal(scopeResult.ok, true);
+  assert.deepEqual(stored[SETTINGS_KEY], {
+    keepPickerOpen: true,
+    defaultScope: 'base-sub'
+  });
+
+  const invalid = await send({ type: 'SET_SETTING', key: 'defaultScope', value: 'invalid' });
+  assert.equal(invalid.ok, false);
+  assert.deepEqual(stored[SETTINGS_KEY], {
+    keepPickerOpen: true,
+    defaultScope: 'base-sub'
+  });
+});
+
+test('filtered host toggling and removal only touch requested rule ids', async () => {
+  seed([], [
+    { ...baseRule, id: 'r1', selector: '.one', enabled: true },
+    { ...baseRule, id: 'r2', selector: '.two', enabled: true },
+    { ...baseRule, id: 'r3', selector: '.three', enabled: true }
+  ]);
+  const toggled = await send({
+    type: 'SET_HOST_ENABLED',
+    host: 'a.com',
+    ruleIds: ['r2'],
+    enabled: false
+  });
+  assert.equal(toggled.updated, 1);
+  assert.equal(stored[RULES_KEY].rules.find((rule) => rule.id === 'r1').enabled, true);
+  assert.equal(stored[RULES_KEY].rules.find((rule) => rule.id === 'r2').enabled, false);
+  assert.equal(stored[RULES_KEY].rules.find((rule) => rule.id === 'r3').enabled, true);
+
+  const removed = await send({ type: 'REMOVE_HOST_RULES', host: 'a.com', ruleIds: ['r2'] });
+  assert.deepEqual(removed.removed.map((rule) => rule.id), ['r2']);
+  assert.deepEqual(stored[RULES_KEY].rules.map((rule) => rule.id), ['r1', 'r3']);
+});
+
+test('replace import preflights anchor limits and preserves the original store on rejection', async () => {
+  seed(['keep.example'], [baseRule]);
+  const beforeRules = structuredClone(stored[RULES_KEY]);
+  const imported = Array.from({ length: 1001 }, (_, index) => ({
+    id: `import-${index}`,
+    host: 'crowded.example',
+    scope: 'host',
+    selector: `.ad-${index}`,
+    path: '',
+    enabled: true,
+    preview: '',
+    createdAt: index + 1
+  }));
+  const result = await send({
+    type: 'IMPORT_BACKUP',
+    mode: 'replace',
+    data: {
+      format: 'iuxx-backup',
+      version: 2,
+      rules: imported,
+      whitelist: [],
+      settings: {}
+    }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'limit');
+  assert.deepEqual(stored[RULES_KEY], beforeRules);
+  assert.deepEqual(stored[WHITELIST_KEY], ['keep.example']);
+});
+
+test('background rejects all-invalid replacement and over-budget direct imports without writes', async () => {
+  seed(['keep.example'], [baseRule]);
+  const before = structuredClone(stored);
+  const invalid = await send({
+    type: 'IMPORT_BACKUP',
+    mode: 'replace',
+    data: {
+      format: 'iuxx-backup',
+      version: 2,
+      rules: [{ host: 'new.example', selector: 'body *' }],
+      whitelist: []
+    }
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error, 'invalid');
+  assert.deepEqual(stored, before);
+
+  const tooLarge = await send({
+    type: 'IMPORT_BACKUP',
+    mode: 'replace',
+    data: {
+      format: 'iuxx-backup',
+      version: 2,
+      rules: [{ host: 'new.example', selector: 'x'.repeat(IUXX.MAX_BACKUP_BYTES + 1) }],
+      whitelist: []
+    }
+  });
+  assert.equal(tooLarge.ok, false);
+  assert.equal(tooLarge.error, 'tooLarge');
+  assert.deepEqual(stored, before);
+});
+
+test('replace import preflights duplicate skips before committing the complete plan', async () => {
+  seed(['old.example'], [baseRule]);
+  const result = await send({
+    type: 'IMPORT_BACKUP',
+    mode: 'replace',
+    data: {
+      format: 'iuxx-backup',
+      version: 2,
+      rules: [
+        { id: 'new-1', host: 'new.example', selector: '.ad', createdAt: 1 },
+        { id: 'new-2', host: 'new.example', selector: '.ad', createdAt: 1 },
+        { id: 'bad', host: 'new.example', selector: '.bad {' }
+      ],
+      whitelist: ['new.example'],
+      settings: { keepPickerOpen: true }
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.added, 1);
+  assert.equal(result.skipped, 2);
+  assert.equal(result.total, 1);
+  assert.equal(stored[RULES_KEY].rules[0].host, 'new.example');
+  assert.deepEqual(stored[WHITELIST_KEY], ['new.example']);
+  assert.equal(stored[SETTINGS_KEY].keepPickerOpen, true);
 });

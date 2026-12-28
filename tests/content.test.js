@@ -18,10 +18,16 @@ async function flushMany(times) {
   }
 }
 
-function createHarness(initialRules) {
+function createHarness(initialRules, options) {
+  const config = options || {};
+  let releaseInitialRead = null;
+  const initialReadGate = new Promise((resolve) => {
+    releaseInitialRead = resolve;
+  });
+  let initialReadDeferred = false;
   const stored = {
     'iuxx.rules.v2': { version: 2, rules: initialRules },
-    'iuxx.whitelist.v1': [],
+    'iuxx.whitelist.v1': config.whitelist || [],
     'iuxx.settings.v1': { keepPickerOpen: false }
   };
   const storageListeners = [];
@@ -36,7 +42,12 @@ function createHarness(initialRules) {
       style: {},
       isConnected: true,
       remove() {},
-      appendChild() {}
+      appendChild() {},
+      append() {},
+      setAttribute() {},
+      attachShadow() {
+        return makeElement();
+      }
     };
   }
 
@@ -59,6 +70,16 @@ function createHarness(initialRules) {
     storage: {
       local: {
         async get(defaults) {
+          if (config.deferFirstRead && !initialReadDeferred && defaults &&
+              typeof defaults === 'object' && 'iuxx.rules.v2' in defaults) {
+            initialReadDeferred = true;
+            const snapshot = {};
+            for (const [key, value] of Object.entries(defaults)) {
+              snapshot[key] = key in stored ? stored[key] : value;
+            }
+            await initialReadGate;
+            return snapshot;
+          }
           if (typeof defaults === 'string') {
             return { [defaults]: stored[defaults] };
           }
@@ -118,7 +139,11 @@ function createHarness(initialRules) {
     localStorage: {
       removeItem() {}
     },
-    setTimeout,
+    setTimeout(...args) {
+      const timer = setTimeout(...args);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      return timer;
+    },
     clearTimeout,
     URL,
     Promise,
@@ -142,6 +167,9 @@ function createHarness(initialRules) {
   return {
     describe: () => ({ sent: sent.map((item) => item.css), directWrites }),
     pending,
+    releaseInitialRead() {
+      releaseInitialRead();
+    },
     async changeRules(rules) {
       stored['iuxx.rules.v2'] = { version: 2, rules };
       for (const listener of storageListeners) {
@@ -153,6 +181,17 @@ function createHarness(initialRules) {
         }, 'local');
       }
       await flushMany();
+    },
+    startPicker(mode) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('No picker response')), 1000);
+        for (const listener of messageListeners) {
+          listener({ type: 'START_PICKER', mode: mode || 'block', source: 'popup' }, {}, (value) => {
+            clearTimeout(timer);
+            resolve(value);
+          });
+        }
+      });
     },
     resolve(index, value) {
       pending[index].resolve(value);
@@ -190,4 +229,42 @@ test('a pending insert is followed by the latest empty CSS request', async () =>
 
   harness.resolve(1, { ok: true });
   await flushMany();
+});
+
+test('initial storage read cannot overwrite a newer storage synchronization', async () => {
+  const oldRule = {
+    id: 'old',
+    host: 'example.com',
+    scope: 'host',
+    selector: '.old',
+    path: '',
+    enabled: true,
+    preview: '',
+    createdAt: 1
+  };
+  const newRule = { ...oldRule, id: 'new', selector: '.new', createdAt: 2 };
+  const harness = createHarness([oldRule], { deferFirstRead: true });
+  await flushMany(3);
+  assert.equal(harness.pending.length, 0);
+
+  await harness.changeRules([newRule]);
+  assert.equal(harness.pending.length, 1);
+  assert.match(harness.pending[0].message.css, /\.new/);
+
+  harness.releaseInitialRead();
+  await flushMany(15);
+  assert.equal(harness.pending.length, 1);
+  assert.equal(harness.describe().sent.some((css) => css && css.includes('.old')), false);
+  assert.equal(harness.describe().directWrites, 0);
+
+  harness.resolve(0, { ok: true });
+  await flushMany();
+});
+
+test('START_PICKER resolves with the actual asynchronous whitelist rejection', async () => {
+  const harness = createHarness([], { whitelist: ['example.com'] });
+  await flushMany(8);
+  const result = await harness.startPicker('block');
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'whitelisted');
 });

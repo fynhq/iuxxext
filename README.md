@@ -25,10 +25,10 @@ English | [中文](#chinese)
 ## Usage
 
 - Start the picker from the toolbar popup (**Select an element to block**), with `Ctrl+Alt+X` (`Ctrl+Cmd+X` on macOS), or from the right-click menu (**Block this element (IUxx)**).
-- Hover to highlight an element and click to select it. Use **Expand** (`↑`), **Shrink** (`↓`), `←`/`→` to step through elements (same-level siblings first, then adjacent blocks on the page), **Reselect**, and **Block** (`Enter`); press `Esc` or **Exit** to cancel. On touch screens the same buttons appear on a bottom panel.
+- Hover to highlight an element and click to select it, or use `←`/`→` and `Enter` for a mouse-free workflow. Use **Expand** (`↑`), **Shrink** (`↓`), `←`/`→` to step through elements (same-level siblings first, then adjacent blocks on the page), **Reselect**, and **Block** (`Enter`); press `Esc` or **Exit** to cancel. On touch screens the same buttons appear on a bottom panel.
 - The panel shows how many elements the current selector matches. **Match similar elements** switches to a broader selector, **Only this element** returns to the unique one, and the selector text can be edited directly. **Preview** hides the current matches before saving. Choose a scope (current domain, base domain, base domain and subdomains, current domain and subdomains, or all websites) and, optionally, **This path only**. The scope pre-selected in the picker comes from the default scope setting.
 - A toast offers **Undo** after blocking. Blocked elements stay hidden after reloads.
-- **Temporary hiding** works without saving a rule: open the popup and click **Hide temporarily**, or use **Temporarily hide this element (IUxx)** in the right-click menu. Click elements (or press `Delete` over the highlighted element) to remove them; use Undo in the toast. Reloading the page restores everything. Temporary hiding works even when the site is on the exceptions list.
+- **Temporary hiding** works without saving a rule: open the popup and click **Hide temporarily**, or use **Temporarily hide this element (IUxx)** in the right-click menu. Click elements or press `Delete`/`Backspace` on the highlighted element to remove them. Undo remains available after consecutive hides and after exiting the picker. Reloading the page restores everything. Temporary hiding works even when the site is on the exceptions list.
 - The popup switch enables or disables blocking for the current site. Turning it off adds the site to the exceptions; turning it back on removes exception entries that cover the host.
 - The popup lists rules that apply to the current site, with scope and path badges. Enable or disable a rule with its checkbox, or delete it; deletion can be undone.
 - **Settings** offers the exceptions list, rule groups with quick enable/disable and delete per site, manual rule creation and editing, search across rules, a **Default scope** option, JSON import/export, and a **Keep the picker open after blocking** option. Nothing is uploaded or synced.
@@ -40,10 +40,10 @@ English | [中文](#chinese)
 
 - `storage` — save rules, exceptions, and settings locally.
 - `menus` — add the right-click menu entries.
+- `notifications` — report picker startup failures when the page cannot display a notice.
 - `scripting` — inject the picker into an already-open tab, and apply saved rules as a user stylesheet when pages load.
 - `activeTab` — start the picker in the current tab from the popup or the shortcut.
 - Host access — apply saved rules when pages load. The DOM is read locally only to highlight elements, generate selectors, and hide them; nothing is transmitted.
-- Optional host access — if Firefox hasn't granted host access, the popup offers to grant it so the picker can run on an already-open page.
 
 ## Privacy
 
@@ -95,10 +95,10 @@ IUxx 是一个 Firefox 扩展：点选网页上的任意元素即可屏蔽，可
 ## 使用
 
 - 从工具栏弹窗点击 **选择要屏蔽的元素** 启动选择器，也可以按 `Ctrl+Alt+X`（macOS 为 `Ctrl+Cmd+X`），或在页面右键菜单中选择 **屏蔽此元素（IUxx）**。
-- 移动鼠标高亮元素，点击选中；用 **扩大范围**（`↑`）、**缩小范围**（`↓`）、`←`/`→` 切换元素（优先同级，到头后跳到页面相邻区块）、**重选**、**屏蔽**（`Enter`）操作，按 `Esc` 或 **退出** 取消。触屏设备上按钮显示在底部面板中。
+- 移动鼠标高亮元素并点击选中，或使用 `←`/`→` 和 `Enter` 完成纯键盘选择；用 **扩大范围**（`↑`）、**缩小范围**（`↓`）、`←`/`→` 切换元素（优先同级，到头后跳到页面相邻区块）、**重选**、**屏蔽**（`Enter`）操作，按 `Esc` 或 **退出** 取消。触屏设备上按钮显示在底部面板中。
 - 面板会显示当前选择器匹配多少个元素。**匹配相似元素** 会切换到范围更大的选择器，**仅匹配此元素** 可回到唯一选择器，选择器文本也可以直接编辑。**预览** 会在保存前临时隐藏命中的元素。可选择应用范围（当前域名、主域名、主域名和子域名、当前域名和子域名、所有网站），也可以勾选 **仅当前路径**。选择器默认预选的范围由设置中的默认范围决定。
 - 屏蔽后会弹出 **撤销** 提示；已屏蔽元素刷新后仍然隐藏。
-- **临时隐藏** 不会保存规则：在弹窗点击 **临时隐藏**，或在右键菜单选择 **临时隐藏此元素（IUxx）**。点击元素（或将鼠标悬停在元素上按 `Delete`）即可移除；提示条中可撤销。刷新页面后全部恢复。即使站点在例外列表中，临时隐藏仍可使用。
+- **临时隐藏** 不会保存规则：在弹窗点击 **临时隐藏**，或在右键菜单选择 **临时隐藏此元素（IUxx）**。点击元素，或在高亮元素上按 `Delete`/`Backspace` 即可移除；连续隐藏和退出选择器后仍可撤销。刷新页面后全部恢复。即使站点在例外列表中，临时隐藏仍可使用。
 - 弹窗开关控制当前网站是否屏蔽。关闭会把网站加入例外列表；重新打开会移除覆盖该主机的例外条目。
 - 弹窗列出适用于当前网站的规则，并显示范围与路径徽标。可用复选框启用或停用规则，也可删除；删除后可撤销。
 - **设置** 页提供例外列表、按网站分组的规则（支持一键停用和删除该域名的全部规则）、手动添加与编辑规则、规则搜索、**默认范围**、JSON 导入导出，以及 **屏蔽后保持选择器打开** 选项。不会上传或同步任何内容。
@@ -110,10 +110,10 @@ IUxx 是一个 Firefox 扩展：点选网页上的任意元素即可屏蔽，可
 
 - `storage` — 本地保存规则、例外列表和设置。
 - `menus` — 添加右键菜单项。
+- `notifications` — 页面无法显示提示时，通知选择器启动失败。
 - `scripting` — 需要时向已打开的标签页注入选择器，并在页面加载时以用户样式表应用已保存的规则。
 - `activeTab` — 从弹窗或快捷键在当前标签页启动选择器。
 - 主机权限 — 页面加载时应用已保存的规则。DOM 只在本地读取，用于高亮、生成选择器和隐藏元素，不会发送任何内容。
-- 可选主机权限 — 如果 Firefox 尚未授予主机访问权限，弹窗会提供授权入口，以便在已打开的页面上运行选择器。
 
 ## 隐私
 

@@ -11,6 +11,7 @@
     SETTINGS_KEY,
     normalizeDomain,
     normalizePath,
+    normalizePathResult,
     readStore,
     readSettings,
     isWhitelisted,
@@ -22,8 +23,11 @@
     selectorTargetsRoot,
     makeId,
     describeElement,
-    baseDomainOf,
+    baseDomainInfo,
     normalizePickScope,
+    pluralMessageKey,
+    pickerKeyAction,
+    undoLatest,
     ruleTargetForScope,
     PICK_SCOPES,
     t
@@ -43,6 +47,7 @@
   let picker = null;
   let notice = null;
   let syncToken = 0;
+  let settingsSyncToken = 0;
   let pathWatchTimer = 0;
   let lastPathname = location.pathname;
   let currentStore = { rules: [], whitelist: [] };
@@ -58,6 +63,8 @@
   let pendingLocalCss = '';
   let styleHostObserver = null;
   let resolveReady = null;
+  let scrollUnlock = null;
+  const zapped = [];
   const contextPoint = { x: -1, y: -1, at: 0 };
   const stateReady = new Promise((resolve) => {
     resolveReady = resolve;
@@ -66,12 +73,19 @@
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
     if (message.type === 'START_PICKER') {
-      startPicker(message.mode === 'zap' ? 'zap' : 'block', message.source || '');
+      startPicker(message.mode === 'zap' ? 'zap' : 'block', message.source || '').then(
+        (result) => sendResponse(result || { ok: false, error: 'start' }),
+        () => sendResponse({ ok: false, error: 'start' })
+      );
+      return true;
+    }
+    if (message.type === 'SHOW_NOTICE') {
+      notify(String(message.text || ''));
       sendResponse({ ok: true });
       return false;
     }
     if (message.type === 'RESYNC') {
-      syncFromStorage().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+      syncFromStorage().then((ok) => sendResponse({ ok }), () => sendResponse({ ok: false }));
       return true;
     }
     if (message.type === 'PING') {
@@ -106,20 +120,21 @@
   }
 
   async function init() {
-    const settingsReady = readSettings().then((next) => {
-      settings = next;
-    }).catch(() => {});
+    const token = ++syncToken;
+    const settingsReady = refreshSettings();
 
     try {
       const store = await readStore();
-      currentStore = store;
-      applyState(store);
-      // Hide before first paint and without waiting for the background page.
-      const css = buildCss(activeSelectors);
-      applyLocalCss(css);
-      // Don't wake the background page for pages without matching rules.
-      if (css) {
-        syncPageCss().catch(() => {});
+      if (token === syncToken) {
+        currentStore = store;
+        applyState(store);
+        // Hide before first paint and without waiting for the background page.
+        const css = buildCss(activeSelectors);
+        applyLocalCss(css);
+        // Don't wake the background page for pages without matching rules.
+        if (css) {
+          syncPageCss().catch(() => {});
+        }
       }
     } catch {
     }
@@ -131,12 +146,17 @@
     resolveReady();
   }
 
+  function refreshSettings() {
+    const token = ++settingsSyncToken;
+    return readSettings().then((next) => {
+      if (token === settingsSyncToken) settings = next;
+    }).catch(() => {});
+  }
+
   function onStorageChanged(changes, area) {
     if (area !== 'local') return;
     if (SETTINGS_KEY in changes) {
-      readSettings().then((next) => {
-        settings = next;
-      }).catch(() => {});
+      refreshSettings();
     }
     if (!(RULES_KEY in changes) && !(LEGACY_RULES_KEY in changes) && !(WHITELIST_KEY in changes)) {
       return;
@@ -207,6 +227,9 @@
     const next = location.pathname;
     if (next === lastPathname) return;
     lastPathname = next;
+    if (picker && picker.mode === 'block' && typeof picker.pathDidChange === 'function') {
+      picker.pathDidChange();
+    }
     applyState(currentStore);
     cssRetryFailures = 0;
     syncPageCss().catch(() => {});
@@ -216,7 +239,7 @@
     const token = ++syncToken;
     try {
       const store = await readStore();
-      if (token !== syncToken) return;
+      if (token !== syncToken) return true;
       currentStore = store;
       applyState(store);
       cssRetryFailures = 0;
@@ -226,7 +249,9 @@
         picker = null;
         notify(t('notifyWhitelistEnabled'));
       }
+      return true;
     } catch {
+      return token !== syncToken;
     }
   }
 
@@ -428,14 +453,23 @@
     await stateReady;
     if (mode === 'block' && whitelisted) {
       notify(t('notifyWhitelistedSite'));
-      return;
+      return { ok: false, error: 'whitelisted' };
     }
-    if (picker || !document.documentElement) return;
+    if (picker) return { ok: true, alreadyOpen: true };
+    if (!document.documentElement) return { ok: false, error: 'unavailable' };
     clearNotice();
-    picker = createPicker({ mode });
+    try {
+      picker = createPicker({ mode });
+    } catch (error) {
+      console.warn('[IUxx] Picker initialization failed.', error);
+      picker = null;
+      notify(t('pickerStartFailed'));
+      return { ok: false, error: 'start' };
+    }
     if (source === 'menu' && Date.now() - contextPoint.at < 15000 && contextPoint.x >= 0) {
       picker.preselectAt(contextPoint.x, contextPoint.y);
     }
+    return { ok: true };
   }
 
   function stopPicker() {
@@ -458,8 +492,8 @@
       --iu-shadow: 0 12px 36px rgba(0, 0, 0, .3);
       --iu-kbd-bg: rgba(255, 255, 255, .1);
       --iu-kbd-border: rgba(255, 255, 255, .3);
-      --iu-primary: #ef4444;
-      --iu-primary-hover: #dc2626;
+      --iu-primary: #c83e45;
+      --iu-primary-hover: #a92f36;
     }
     @media (prefers-color-scheme: light) {
       :host {
@@ -474,8 +508,8 @@
         --iu-shadow: 0 12px 36px rgba(15, 23, 42, .16);
         --iu-kbd-bg: #f3f5f8;
         --iu-kbd-border: #d3d8e0;
-        --iu-primary: #e5484d;
-        --iu-primary-hover: #cc3439;
+        --iu-primary: #c4323a;
+        --iu-primary-hover: #a9252c;
       }
     }
   `;
@@ -489,7 +523,7 @@
       font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
       box-shadow: var(--iu-shadow); pointer-events: none;
     }
-    .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .toast span { min-width: 0; overflow-wrap: anywhere; }
     .toast button {
       pointer-events: auto; cursor: pointer; flex: none;
       padding: 3px 10px; border-radius: 5px; border: 1px solid var(--iu-btn-border);
@@ -500,7 +534,7 @@
     * { -webkit-tap-highlight-color: transparent; }
     @media (pointer: coarse) {
       .toast { padding: 11px 14px; }
-      .toast button { min-height: 40px; padding: 6px 12px; }
+      .toast button { min-height: 44px; padding: 6px 12px; }
     }
   `;
 
@@ -536,18 +570,35 @@
       button.textContent = options.actionLabel;
       button.addEventListener('click', async () => {
         if (button.disabled) return;
+        clearTimeout(current.timer);
+        current.timer = 0;
         button.disabled = true;
         try {
           const result = await options.onAction();
           if (result === false) throw new Error('failed');
-          if (notice !== current) return;
-          textEl.textContent = options.doneText || t('undone');
-          button.remove();
-          current.button = null;
-          armNotice(2600);
+          const message = result && typeof result === 'object' && result.message
+            ? result.message
+            : (options.doneText || t('undone'));
+          if (notice !== current) {
+            publishNoticeResult(current, message);
+            return;
+          }
+          textEl.textContent = message;
+          if (result && typeof result === 'object' && result.more) {
+            button.disabled = false;
+            armNotice(options.duration || 9000);
+          } else {
+            button.remove();
+            current.button = null;
+            armNotice(3600);
+          }
         } catch {
-          if (notice !== current) return;
-          textEl.textContent = options.failText || t('undoFailed');
+          const message = options.failText || t('undoFailed');
+          if (notice !== current) {
+            publishNoticeResult(current, message);
+            return;
+          }
+          textEl.textContent = message;
           button.disabled = false;
         }
       });
@@ -559,6 +610,16 @@
     document.documentElement.appendChild(root);
     notice = current;
     armNotice(options.duration || (current.button ? 9000 : 3200));
+  }
+
+  function publishNoticeResult(source, text) {
+    if (notice && notice !== source) {
+      const previous = notice.textEl.textContent || '';
+      notice.textEl.textContent = `${previous} ${text}`.trim();
+      armNotice(6000);
+      return;
+    }
+    notify(text, { duration: 6000 });
   }
 
   function armNotice(ms) {
@@ -603,7 +664,7 @@
     .panel-grip { display: none; }
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .panel-title { font-weight: 650; font-size: 13px; }
-    .panel-depth { margin-left: auto; color: var(--iu-muted); font-size: 11.5px; white-space: nowrap; }
+    .panel-depth { margin-left: auto; color: var(--iu-muted); font-size: 12.5px; white-space: nowrap; }
     .panel-close {
       display: none; flex: none; appearance: none; padding: 0; border: 0;
       background: transparent; color: var(--iu-muted); border-radius: 10px;
@@ -624,17 +685,17 @@
       display: block; width: 100%; margin-top: 8px; padding: 6px 8px; border-radius: 6px;
       background: var(--iu-surface-2); color: var(--iu-text);
       border: 1px solid var(--iu-border); outline: none;
-      font: 11.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+      font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
     }
     .panel-selector:focus { border-color: var(--iu-primary); }
     .panel-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-    .panel-match-text { color: var(--iu-muted); font-size: 11.5px; }
+    .panel-match-text { color: var(--iu-muted); font-size: 12.5px; }
     .panel-match-text.warn { color: var(--iu-danger); }
-    .panel-label { color: var(--iu-muted); font-size: 11.5px; white-space: nowrap; }
+    .panel-label { color: var(--iu-muted); font-size: 12.5px; white-space: nowrap; }
     .panel-mini-btn {
       appearance: none; cursor: pointer; padding: 3px 9px; border-radius: 6px;
       border: 1px solid var(--iu-btn-border); background: transparent;
-      color: var(--iu-text); font: inherit; font-size: 11.5px; line-height: 1.4;
+      color: var(--iu-text); font: inherit; font-size: 12.5px; line-height: 1.4;
     }
     .panel-mini-btn:hover:not(:disabled) { background: var(--iu-hover); }
     .panel-mini-btn.active { background: var(--iu-primary); border-color: var(--iu-primary); color: #fff; }
@@ -645,18 +706,18 @@
     .panel-mini-btn[hidden] { display: none; }
     .panel-select {
       appearance: none; max-width: 190px; padding: 4px 26px 4px 8px; border-radius: 6px;
-      border: 1px solid var(--iu-border); color: var(--iu-text); font: inherit; font-size: 11.5px;
+      border: 1px solid var(--iu-border); color: var(--iu-text); font: inherit; font-size: 12.5px;
       background: var(--iu-surface-2)
         url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%239ca3af'/%3E%3C/svg%3E")
         no-repeat right 8px center;
     }
     .panel-check {
       display: inline-flex; align-items: center; gap: 5px;
-      color: var(--iu-muted); font-size: 11.5px; cursor: pointer;
+      color: var(--iu-muted); font-size: 12.5px; cursor: pointer;
     }
     .panel-check input { margin: 0; accent-color: var(--iu-primary); }
     .panel-warning {
-      display: none; margin-top: 7px; color: var(--iu-danger); font-size: 11.5px; line-height: 1.45;
+      display: none; margin-top: 7px; color: var(--iu-danger); font-size: 12.5px; line-height: 1.45;
     }
     .panel-warning.show { display: block; }
     .panel-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -681,9 +742,9 @@
     .pbtn.primary:hover:not(:disabled) { background: var(--iu-primary-hover); border-color: var(--iu-primary-hover); }
     .pbtn:disabled { opacity: .4; cursor: default; }
     .pbtn:focus-visible { outline: 2px solid var(--iu-primary); outline-offset: 1px; }
-    .panel-msg { display: none; margin-top: 8px; color: var(--iu-danger); font-size: 11.5px; }
+    .panel-msg { display: none; margin-top: 8px; color: var(--iu-danger); font-size: 12.5px; }
     .panel-msg.show { display: block; }
-    .panel-hint { margin-top: 8px; color: var(--iu-muted); font-size: 11px; }
+    .panel-hint { margin-top: 8px; color: var(--iu-muted); font-size: 12.5px; }
     .zap-bar {
       position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
       display: flex; align-items: center; gap: 12px;
@@ -726,9 +787,9 @@
       .panel-actions .pbtn.primary { grid-column: auto; }
       .panel.panel-empty .panel-actions { display: none; }
       .pbtn { min-height: 44px; padding: 8px 12px; font-size: 14px; }
-      .panel-mini-btn { min-height: 36px; padding: 6px 10px; font-size: 12.5px; }
-      .panel-select { min-height: 36px; font-size: 12.5px; }
-      .panel-check { min-height: 36px; }
+      .panel-mini-btn { min-height: 44px; padding: 6px 10px; font-size: 12.5px; }
+      .panel-select { min-height: 44px; font-size: 12.5px; }
+      .panel-check { min-height: 44px; }
       .panel-hint { display: none; }
       .zap-bar {
         bottom: 10px; width: calc(100vw - 16px); padding: 10px 12px;
@@ -750,6 +811,7 @@
 
   function createPicker(options) {
     const mode = options.mode === 'zap' ? 'zap' : 'block';
+    const previousFocus = document.activeElement;
     const root = document.createElement(HOST_TAG);
     root.style.cssText =
       'all: initial !important; position: fixed !important; left: 0 !important; top: 0 !important;' +
@@ -780,6 +842,7 @@
     let previewBtn = null;
     let scopeSelect = null;
     let pathCheck = null;
+    let pathPreview = null;
     let panelWarning = null;
     let shrinkBtn = null;
     let growBtn = null;
@@ -791,10 +854,12 @@
     let confirmBtn = null;
     let zapBar = null;
     let zapCount = null;
+    let zapUndoBtn = null;
 
     if (mode === 'zap') {
       zapBar = document.createElement('div');
       zapBar.className = 'zap-bar';
+      zapBar.tabIndex = -1;
       zapBar.setAttribute('role', 'group');
       zapBar.setAttribute('aria-label', t('zapBarAria'));
       const zapHint = document.createElement('span');
@@ -802,19 +867,29 @@
       zapHint.textContent = coarsePointer ? t('pickerHudZapTap') : t('pickerHudZap');
       zapCount = document.createElement('span');
       zapCount.className = 'zap-count';
+      zapCount.setAttribute('role', 'status');
+      zapCount.setAttribute('aria-live', 'polite');
       zapCount.textContent = t('zapCount', ['0']);
       const zapExit = document.createElement('button');
       zapExit.type = 'button';
       zapExit.className = 'pbtn exit';
       zapExit.textContent = t('exit');
       zapExit.addEventListener('click', stopAndReport);
-      zapBar.append(zapHint, zapCount, zapExit);
+      zapUndoBtn = document.createElement('button');
+      zapUndoBtn.type = 'button';
+      zapUndoBtn.className = 'pbtn zap-undo';
+      zapUndoBtn.textContent = t('undo');
+      zapUndoBtn.disabled = true;
+      zapUndoBtn.addEventListener('click', undoZapWithNotice);
+      zapBar.append(zapHint, zapCount, zapUndoBtn, zapExit);
     }
 
     if (mode === 'block') {
       panel = document.createElement('div');
       panel.className = 'panel';
-      panel.setAttribute('role', 'group');
+      panel.tabIndex = -1;
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'false');
       panel.setAttribute('aria-label', t('rangePanelAria'));
 
       panelGrip = document.createElement('div');
@@ -838,6 +913,8 @@
 
       panelDesc = document.createElement('div');
       panelDesc.className = 'panel-desc';
+      panelDesc.setAttribute('aria-live', 'polite');
+      panelDesc.setAttribute('aria-atomic', 'true');
 
       panelSelector = document.createElement('input');
       panelSelector.type = 'text';
@@ -850,6 +927,9 @@
       matchRow.className = 'panel-row';
       matchText = document.createElement('span');
       matchText.className = 'panel-match-text';
+      matchText.setAttribute('role', 'status');
+      matchText.setAttribute('aria-live', 'polite');
+      matchText.setAttribute('aria-atomic', 'true');
       matchToggleBtn = document.createElement('button');
       matchToggleBtn.type = 'button';
       matchToggleBtn.className = 'panel-mini-btn';
@@ -869,9 +949,11 @@
       scopeSelect = document.createElement('select');
       scopeSelect.className = 'panel-select';
       scopeSelect.setAttribute('aria-label', t('applyScope'));
-      const baseHost = baseDomainOf(hostname);
+      const baseInfo = baseDomainInfo(hostname);
+      const baseHost = baseInfo.domain;
       const scopeChoices = PICK_SCOPES.filter((value) => (
-        (value !== 'base' && value !== 'base-sub') || baseHost !== hostname
+        (value !== 'base' && value !== 'base-sub') ||
+        (baseInfo.reliable && !!baseHost && baseHost !== hostname)
       ));
       for (const value of scopeChoices) {
         const option = document.createElement('option');
@@ -892,7 +974,10 @@
       pathLabel.className = 'panel-check';
       pathLabel.append(pathCheck, document.createTextNode(t('onlyThisPath')));
       pathLabel.title = t('pathScopeTitle', [normalizePath(location.pathname) || '/']);
-      scopeRow.append(scopeLabel, scopeSelect, pathLabel);
+      pathPreview = document.createElement('span');
+      pathPreview.className = 'panel-label panel-path';
+      pathPreview.hidden = true;
+      scopeRow.append(scopeLabel, scopeSelect, pathLabel, pathPreview);
 
       panelWarning = document.createElement('div');
       panelWarning.className = 'panel-warning';
@@ -937,6 +1022,8 @@
 
       panelMsg = document.createElement('div');
       panelMsg.className = 'panel-msg';
+      panelMsg.setAttribute('role', 'alert');
+      panelMsg.setAttribute('aria-live', 'assertive');
       const panelHint = document.createElement('div');
       panelHint.className = 'panel-hint';
       panelHint.textContent = t('pickerHintBar');
@@ -969,6 +1056,7 @@
     let matchStyleEl = null;
     let previewStyleEl = null;
     let saving = false;
+    let selectorRefreshTimer = 0;
     let rafId = 0;
     let destroyed = false;
     let dragPointerId = null;
@@ -979,8 +1067,13 @@
     let dragMinTop = 6;
     let panelMoved = false;
     let selectedPath = '';
-    let scrollUnlock = null;
-    const zapped = [];
+    const initialElements = pageElementOrder();
+    if (initialElements.length) {
+      hoverInfo = { el: initialElements[0], inShadow: false };
+      if (mode === 'block' && panelDesc) {
+        panelDesc.textContent = describeElement(initialElements[0]) || initialElements[0].localName;
+      }
+    }
 
     function isOwnEvent(event) {
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
@@ -991,6 +1084,33 @@
     function isPageElement(el) {
       return !!el && el !== document.body && el !== document.documentElement &&
         el.localName !== HOST_TAG && el.localName !== TOAST_TAG;
+    }
+
+    function pageElementOrder() {
+      const scope = document.body || document.documentElement;
+      if (!scope || typeof scope.querySelectorAll !== 'function') return [];
+      let nodes;
+      try {
+        nodes = scope.querySelectorAll('*');
+      } catch {
+        return [];
+      }
+      return Array.from(nodes).filter((el) => {
+        if (!isPageElement(el) || !el.isConnected) return false;
+        if (typeof el.getBoundingClientRect !== 'function') return true;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+    }
+
+    function keyboardNeighbor(direction) {
+      const current = currentElement() || (hoverInfo && hoverInfo.el);
+      const elements = pageElementOrder();
+      if (!elements.length) return null;
+      const index = current ? elements.indexOf(current) : -1;
+      if (index === -1) return elements[direction < 0 ? elements.length - 1 : 0];
+      const next = (index + (direction < 0 ? -1 : 1) + elements.length) % elements.length;
+      return { el: elements[next], inShadow: false };
     }
 
     function targetInfoFromEvent(event) {
@@ -1173,6 +1293,39 @@
       matchToggleBtn.dataset.target = target;
     }
 
+    function updatePathPreview() {
+      if (!pathPreview || !pathCheck) return;
+      pathPreview.hidden = !pathCheck.checked;
+      if (!pathCheck.checked) return;
+      const visiblePath = selectedPath || '/';
+      pathPreview.textContent = visiblePath;
+      pathPreview.title = t('pathScopeTitle', [visiblePath]);
+      const label = pathCheck.parentElement;
+      if (label) label.title = pathPreview.title;
+    }
+
+    function setPathFromLocation() {
+      const result = normalizePathResult(location.pathname);
+      if (!result.ok) {
+        selectedPath = '';
+        pathCheck.checked = false;
+        updatePathPreview();
+        showMessage(t(result.error === 'tooLong' ? 'rulePathTooLong' : 'rulePathInvalid', [
+          String(IUXX.MAX_PATH_LENGTH)
+        ]));
+        return false;
+      }
+      selectedPath = result.value;
+      updatePathPreview();
+      return true;
+    }
+
+    function pathDidChange() {
+      if (mode !== 'block' || !pathCheck || !pathCheck.checked) return;
+      setPathFromLocation();
+      refreshPanel();
+    }
+
     function refreshPanel() {
       if (mode !== 'block' || !panel || !selection) return;
       const el = currentElement();
@@ -1180,6 +1333,7 @@
       panelDepth.textContent = selection.length > 1 ? t('selectionDepth', [String(selection.length)]) : '';
       panelDesc.textContent = describeElement(el) || el.localName;
       panelDesc.title = panelDesc.textContent;
+      updatePathPreview();
 
       const value = panelSelector.value.trim();
       matchState = inspectSelector(value);
@@ -1195,16 +1349,16 @@
         !matchState.valid || matchState.unsafe || matchState.count === 0 || matchState.count > 100);
       if (!value) {
         matchText.textContent = t('noSelector');
-      } else if (!matchState.valid) {
-        matchText.textContent = t('selectorInvalid');
       } else if (matchState.unsafe) {
         matchText.textContent = t('selectorUnsafe');
+      } else if (!matchState.valid) {
+        matchText.textContent = t('selectorInvalid');
       } else if (matchState.count === 0) {
         matchText.textContent = t('selectorNoMatch');
       } else if (matchState.count > 100) {
         matchText.textContent = t('matchCountLarge', [String(matchState.count)]);
       } else {
-        matchText.textContent = t('matchCount', [String(matchState.count)]);
+        matchText.textContent = t(pluralMessageKey('matchCount', matchState.count), [String(matchState.count)]);
       }
 
       refreshMatchToggle();
@@ -1235,6 +1389,8 @@
     }
 
     function recomputeSelection() {
+      clearTimeout(selectorRefreshTimer);
+      selectorRefreshTimer = 0;
       const el = currentElement();
       uniqueSelector = el && el.isConnected ? generateSelector(el) || '' : '';
       broadSelector = '';
@@ -1383,45 +1539,25 @@
       return node;
     }
 
-    function climbToBlock(el) {
-      let node = el;
-      while (node && node.parentElement &&
-             node.parentElement !== document.body &&
-             node.parentElement !== document.documentElement) {
-        const display = getComputedStyle(node).display;
-        if (display !== 'inline' && display !== 'contents') break;
-        node = node.parentElement;
-      }
-      return node;
-    }
-
-    function pageNeighbor(direction) {
-      const el = currentElement();
-      if (!el || !el.isConnected) return null;
-      const rect = el.getBoundingClientRect();
-      const x = Math.min(Math.max(rect.left + rect.width / 2, 6), window.innerWidth - 6);
-      const step = 12;
-      let y = direction < 0 ? rect.top - 4 : rect.bottom + 4;
-      const end = direction < 0 ? 0 : window.innerHeight;
-      while (direction < 0 ? y > end : y < end) {
-        const info = targetInfoFromPoint(x, y);
-        if (info && info.el) {
-          const block = climbToBlock(info.el);
-          if (block && isPageElement(block) &&
-              !block.contains(el) && !el.contains(block)) {
-            return block;
-          }
-        }
-        y += direction < 0 ? -step : step;
-      }
-      return null;
-    }
-
     function stepElement(direction) {
-      if (!selection || saving) return;
+      if (saving) return;
+      if (!selection) {
+        const info = keyboardNeighbor(direction);
+        if (!info) {
+          showMessage(t('noMoreElements'));
+          return;
+        }
+        hoverInfo = info;
+        panelDesc.textContent = describeElement(info.el) || info.el.localName;
+        showMessage('');
+        schedulePaint();
+        return;
+      }
       const el = currentElement();
       if (!el || !el.isConnected) return;
-      const target = siblingElement(el, direction) || pageNeighbor(direction);
+      const sibling = siblingElement(el, direction);
+      const ordered = !sibling ? keyboardNeighbor(direction) : null;
+      const target = sibling || (ordered && ordered.el);
       if (!target) {
         showMessage(t('noMoreElements'));
         return;
@@ -1451,12 +1587,19 @@
       panelSelector.value = '';
       updatePanelBottom();
       showMessage('');
-      if (lastPoint.x >= 0) hoverInfo = targetInfoFromPoint(lastPoint.x, lastPoint.y);
+      if (lastPoint.x >= 0) {
+        hoverInfo = targetInfoFromPoint(lastPoint.x, lastPoint.y);
+      } else {
+        const elements = pageElementOrder();
+        hoverInfo = elements.length ? { el: elements[0], inShadow: false } : null;
+      }
       schedulePaint();
     }
 
     async function confirmSelection() {
       if (mode !== 'block' || !selection || saving) return;
+      clearTimeout(selectorRefreshTimer);
+      selectorRefreshTimer = 0;
       const el = currentElement();
       if (!el || !el.isConnected) {
         showMessage(t('elementGone'));
@@ -1473,7 +1616,12 @@
         return;
       }
 
+      if (pathCheck.checked && !setPathFromLocation()) return;
       const target = ruleTargetForScope(scopeSelect.value, hostname);
+      if (!target.host) {
+        showMessage(t('scopeUnavailable'));
+        return;
+      }
       const path = selectedPath;
       const preview = describeElement(el);
       saving = true;
@@ -1492,13 +1640,20 @@
         }, 2, 2500);
       } catch (error) {
         console.warn('[IUxx] Background messaging failed.', error);
-        if (destroyed) return;
+        if (destroyed) {
+          notify(t('backgroundUnavailable'));
+          return;
+        }
         saving = false;
         showMessage(t('backgroundUnavailable'));
         refreshPanel();
         return;
       }
-      if (destroyed) return;
+      if (destroyed) {
+        if (result && result.ok) notify(path ? t('blockSuccessPath', [path || '/']) : t('blockSuccess'));
+        else notify(t('saveFailed'));
+        return;
+      }
 
       if (!result || !result.ok) {
         saving = false;
@@ -1515,6 +1670,10 @@
           showMessage(t('alreadyBlockedDisabled'));
         } else {
           await syncFromStorage();
+          if (destroyed) {
+            notify(t('alreadyBlocked'));
+            return;
+          }
           showMessage(t('alreadyBlocked'));
         }
         refreshPanel();
@@ -1544,7 +1703,7 @@
       } else {
         stopPicker();
       }
-      notify(t('blockSuccess'), undoAction ? {
+      notify(path ? t('blockSuccessPath', [path || '/']) : t('blockSuccess'), undoAction ? {
         actionLabel: t('undo'),
         onAction: undoAction,
         doneText: t('undone'),
@@ -1617,32 +1776,49 @@
     }
 
     function updateZapHud() {
-      zapCount.textContent = t('zapCount', [String(zapped.length)]);
+      zapCount.textContent = t(pluralMessageKey('zapCount', zapped.length), [String(zapped.length)]);
+      if (zapUndoBtn) zapUndoBtn.disabled = zapped.length === 0;
+    }
+
+    function undoZapWithNotice() {
+      const result = undoZap();
+      if (result === false) {
+        notify(t('undoFailed'));
+        return;
+      }
+      notify(result.message, result.more ? {
+        actionLabel: t('undo'),
+        onAction: undoZap,
+        doneText: t('zapUndone'),
+        failText: t('undoFailed'),
+        duration: 9000
+      } : { duration: 5000 });
     }
 
     function undoZap() {
-      const entry = zapped[zapped.length - 1];
-      if (!entry) return false;
-      const { el, parent, next } = entry;
-      if (!parent || !parent.isConnected) {
-        zapped.pop();
-        updateZapHud();
-        if (!zapped.length) restoreScrollUnlock();
-        return false;
-      }
-      try {
-        if (next && next.parentNode === parent) parent.insertBefore(el, next);
-        else parent.appendChild(el);
-      } catch {
-        zapped.pop();
-        updateZapHud();
-        if (!zapped.length) restoreScrollUnlock();
-        return false;
-      }
-      zapped.pop();
+      const outcome = undoLatest(zapped, ({ el, parent, next }) => {
+        if (!parent || !parent.isConnected) return 'missing';
+        try {
+          if (next && next.parentNode === parent) parent.insertBefore(el, next);
+          else parent.appendChild(el);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      if (!outcome.ok) return false;
       updateZapHud();
       if (!zapped.length) restoreScrollUnlock();
-      return true;
+      if (!outcome.restored) {
+        return {
+          message: t('zapUndoMissing', [String(outcome.remaining)]),
+          more: outcome.remaining > 0
+        };
+      }
+      return {
+        message: outcome.remaining ? t('zapUndoneMore', [String(outcome.remaining)]) : t('zapUndone'),
+        more: outcome.remaining > 0
+      };
     }
 
     function zapElement(info) {
@@ -1651,12 +1827,18 @@
       if (el === document.body || el === document.documentElement) return;
       const parent = el.parentElement;
       if (!parent) return;
+      hoverInfo = info;
+      const nextInfo = keyboardNeighbor(1) || keyboardNeighbor(-1);
       const next = el.nextSibling;
       unlockScrollIfNeeded(el);
       el.remove();
       zapped.push({ el, parent, next });
       updateZapHud();
-      hoverInfo = null;
+      hoverInfo = nextInfo && nextInfo.el.isConnected ? nextInfo : null;
+      if (!hoverInfo && lastPoint.x < 0) {
+        const elements = pageElementOrder();
+        if (elements.length) hoverInfo = { el: elements[0], inShadow: false };
+      }
       if (lastPoint.x >= 0) hoverInfo = targetInfoFromPoint(lastPoint.x, lastPoint.y);
       schedulePaint();
       notify(t('zapSuccess'), {
@@ -1672,7 +1854,13 @@
       const count = zapped.length;
       stopPicker();
       if (mode === 'zap' && count) {
-        notify(t('zapExitHint', [String(count)]));
+        notify(t(pluralMessageKey('zapExitHint', count), [String(count)]), {
+          actionLabel: t('undo'),
+          onAction: undoZap,
+          doneText: t('zapUndone'),
+          failText: t('undoFailed'),
+          duration: 12000
+        });
       }
     }
 
@@ -1727,41 +1915,76 @@
       event.stopPropagation();
     }
 
+    function isEditableTarget(target) {
+      if (!target) return false;
+      const name = String(target.localName || '').toLowerCase();
+      return name === 'input' || name === 'textarea' || name === 'select' || !!target.isContentEditable;
+    }
+
+    function trapFocus(event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+      const container = mode === 'zap' ? zapBar : panel;
+      if (!container) return;
+      const items = Array.from(container.querySelectorAll('button, input, select, [tabindex="0"]')).filter((el) => {
+        if (el.disabled || el.hidden) return false;
+        return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
+      });
+      if (notice && notice.button && notice.button.isConnected) items.push(notice.button);
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const current = path[0] || event.target;
+      let index = items.indexOf(current);
+      if (!items.length) {
+        container.focus();
+        return;
+      }
+      if (index === -1) index = event.shiftKey ? 0 : -1;
+      const next = (index + (event.shiftKey ? -1 : 1) + items.length) % items.length;
+      items[next].focus();
+    }
+
+    function stopKey(event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+    }
+
     function onKeyDown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        event.stopPropagation();
+      if (event.key === 'Tab') {
+        trapFocus(event);
+        return;
+      }
+      const hasSelection = mode === 'block' && !!selection;
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const eventTarget = path[0] || event.target;
+      const hasTarget = hasSelection || !!(hoverInfo && hoverInfo.el && hoverInfo.el.isConnected);
+      const action = pickerKeyAction(event.key, mode, hasTarget, hasSelection);
+      if (!action) return;
+      if (action === 'exit') {
+        stopKey(event);
         if (mode === 'zap') stopAndReport();
         else stopPicker();
         return;
       }
-      if (mode === 'zap') {
-        if ((event.key === 'Delete' || event.key === 'Backspace') &&
-            hoverInfo && !isOwnEvent(event)) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          event.stopPropagation();
-          zapElement(hoverInfo);
-        }
-        return;
-      }
-      if (!selection || isOwnEvent(event)) return;
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        stepElement(event.key === 'ArrowLeft' ? -1 : 1);
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+      if (isEditableTarget(eventTarget)) return;
+      const own = isOwnEvent(event);
+      if (own && (action === 'select' || action === 'confirm') &&
+          eventTarget !== panel && eventTarget !== zapBar) return;
+      stopKey(event);
+      if (action === 'zap') {
+        zapElement(hoverInfo);
+      } else if (action === 'previous') {
+        stepElement(-1);
+      } else if (action === 'next') {
+        stepElement(1);
+      } else if (action === 'grow') {
         growRange();
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+      } else if (action === 'shrink') {
         shrinkRange();
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+      } else if (action === 'select') {
+        selectElement(hoverInfo);
+      } else if (action === 'confirm') {
         confirmSelection();
       }
     }
@@ -1780,49 +2003,42 @@
     if (mode === 'block') {
       panelGrip.addEventListener('pointerdown', startPanelDrag);
       panelHead.addEventListener('pointerdown', startPanelDrag);
-      shrinkBtn.addEventListener('click', () => {
-        shrinkRange();
-        shrinkBtn.blur();
-      });
-      growBtn.addEventListener('click', () => {
-        growRange();
-        growBtn.blur();
-      });
-      prevElementBtn.addEventListener('click', () => {
-        stepElement(-1);
-        prevElementBtn.blur();
-      });
-      nextElementBtn.addEventListener('click', () => {
-        stepElement(1);
-        nextElementBtn.blur();
-      });
-      reselectBtn.addEventListener('click', () => {
-        resetSelection();
-        reselectBtn.blur();
-      });
+      shrinkBtn.addEventListener('click', shrinkRange);
+      growBtn.addEventListener('click', growRange);
+      prevElementBtn.addEventListener('click', () => stepElement(-1));
+      nextElementBtn.addEventListener('click', () => stepElement(1));
+      reselectBtn.addEventListener('click', resetSelection);
       confirmBtn.addEventListener('click', confirmSelection);
       scopeSelect.addEventListener('change', refreshPanel);
       pathCheck.addEventListener('change', () => {
-        selectedPath = pathCheck.checked ? normalizePath(location.pathname) : '';
+        if (pathCheck.checked) setPathFromLocation();
+        else {
+          selectedPath = '';
+          updatePathPreview();
+        }
         refreshPanel();
       });
       previewBtn.addEventListener('click', () => {
         if (!selection) return;
         previewOn = !previewOn;
         refreshPanel();
-        previewBtn.blur();
       });
       matchToggleBtn.addEventListener('click', () => {
         const target = matchToggleBtn.dataset.target || '';
         if (!target) return;
+        clearTimeout(selectorRefreshTimer);
+        selectorRefreshTimer = 0;
         panelSelector.value = target;
         showMessage('');
         refreshPanel();
-        matchToggleBtn.blur();
       });
       panelSelector.addEventListener('input', () => {
-          showMessage('');
-        refreshPanel();
+        showMessage('');
+        clearTimeout(selectorRefreshTimer);
+        selectorRefreshTimer = setTimeout(() => {
+          selectorRefreshTimer = 0;
+          refreshPanel();
+        }, 120);
       });
       panelSelector.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
@@ -1853,9 +2069,21 @@
       window.addEventListener('pointercancel', endPanelDrag);
     }
 
+    if (mode === 'zap') updateZapHud();
+    schedulePaint();
+    const initialFocus = mode === 'zap' ? zapBar : panel;
+    if (initialFocus && typeof initialFocus.focus === 'function') {
+      try {
+        initialFocus.focus({ preventScroll: true });
+      } catch {
+        initialFocus.focus();
+      }
+    }
+
     return {
       mode,
       toastOffset,
+      pathDidChange,
       preselectAt(x, y) {
         const info = targetInfoFromPoint(x, y);
         if (!info) return;
@@ -1871,6 +2099,8 @@
       destroy() {
         if (destroyed) return;
         destroyed = true;
+        clearTimeout(selectorRefreshTimer);
+        selectorRefreshTimer = 0;
         if (rafId) cancelAnimationFrame(rafId);
         guardTypes.forEach((type) => window.removeEventListener(type, onGuard, true));
         window.removeEventListener('mousemove', onMouseMove, true);
@@ -1891,6 +2121,13 @@
         clearDerivedStyles();
         cursorStyle.remove();
         root.remove();
+        if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
+          try {
+            previousFocus.focus({ preventScroll: true });
+          } catch {
+            previousFocus.focus();
+          }
+        }
       }
     };
   }

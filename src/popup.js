@@ -8,6 +8,7 @@
     rulesForHost,
     isWhitelisted,
     matchingWhitelist,
+    relatedAnchorStats,
     createRuleRow,
     createUndoBar
   } = IUXX;
@@ -44,11 +45,15 @@
     rules: [],
     whitelisted: false,
     whitelistEntry: '',
+    allRules: [],
+    whitelist: [],
     anchorRules: 0,
+    anchorHost: '',
     totalRules: 0
   };
   let hintTimer = 0;
   let accessToken = 0;
+  let loadStateToken = 0;
   let renderTimer = 0;
   let pendingReload = false;
   const undo = createUndoBar({
@@ -56,12 +61,10 @@
     text: els.undoText,
     button: els.undoBtn
   });
-  const ACCESS_ORIGINS = ['*://*/*'];
   const access = {
     checked: false,
     scriptReady: false,
-    mode: '',
-    busy: false
+    mode: ''
   };
 
   IUXX.applyI18n();
@@ -74,12 +77,6 @@
   async function init() {
     bindEvents();
     api.storage.onChanged.addListener(onStorageChanged);
-    api.permissions.onAdded.addListener(() => {
-      refreshAccess();
-    });
-    api.permissions.onRemoved.addListener(() => {
-      refreshAccess();
-    });
 
     let tabs = [];
     try {
@@ -177,20 +174,26 @@
 
   function applyStore(store) {
     const related = rulesForHost(store.rules, hostname);
+    const anchorStats = relatedAnchorStats(store.rules, hostname);
     state = {
       rules: related,
       whitelisted: isWhitelisted(hostname, store.whitelist),
       whitelistEntry: matchingWhitelist(hostname, store.whitelist),
-      anchorRules: store.rules.filter((rule) => rule.scope !== 'global' && rule.host === hostname).length,
+      allRules: store.rules.slice(),
+      whitelist: store.whitelist.slice(),
+      anchorRules: anchorStats.count,
+      anchorHost: anchorStats.host,
       totalRules: store.rules.length
     };
   }
 
   async function loadState() {
+    const token = ++loadStateToken;
     try {
-      const store = await readStore();
-      applyStore(store);
-      IUXX.writeUiCache(store);
+      const next = await readStore();
+      if (token !== loadStateToken) return;
+      applyStore(next);
+      IUXX.writeUiCache(next);
     } catch {
     }
   }
@@ -239,7 +242,13 @@
     const totalLimit = IUXX.MAX_RULES_TOTAL;
     let message = '';
     if (state.anchorRules >= Math.floor(perAnchorLimit * 0.8)) {
-      message = t('ruleLimitWarning', [String(state.anchorRules), String(perAnchorLimit)]);
+      const key = state.anchorHost === '*'
+        ? 'ruleLimitWarningGlobal'
+        : (state.anchorHost !== hostname ? 'ruleLimitWarningAnchor' : 'ruleLimitWarning');
+      const substitutions = key === 'ruleLimitWarningAnchor'
+        ? [state.anchorHost, String(state.anchorRules), String(perAnchorLimit)]
+        : [String(state.anchorRules), String(perAnchorLimit)];
+      message = t(key, substitutions);
     } else if (state.totalRules >= Math.floor(totalLimit * 0.8)) {
       message = t('ruleLimitTotalWarning', [String(state.totalRules), String(totalLimit)]);
     }
@@ -270,6 +279,7 @@
         enabled: checkbox.checked
       });
       if (!result || !result.ok) throw new Error('failed');
+      loadStateToken += 1;
       rule.enabled = checkbox.checked;
       scheduleRender(false);
     } catch {
@@ -286,10 +296,12 @@
       const result = await api.runtime.sendMessage({ type: 'REMOVE_RULE', id: rule.id });
       if (!result || !result.ok) throw new Error('failed');
       const removed = result.removed || rule;
+      loadStateToken += 1;
       state.rules = state.rules.filter((item) => item.id !== rule.id);
-      if (rule.scope !== 'global') {
-        state.anchorRules = Math.max(0, state.anchorRules - 1);
-      }
+      state.allRules = state.allRules.filter((item) => item.id !== rule.id);
+      const anchorStats = relatedAnchorStats(state.allRules, hostname);
+      state.anchorRules = anchorStats.count;
+      state.anchorHost = anchorStats.host;
       state.totalRules = Math.max(0, state.totalRules - 1);
       scheduleRender(false);
       undo.show(t('ruleDeleted'), async () => {
@@ -301,7 +313,7 @@
         }
         if (!restored || !restored.ok) return false;
         scheduleRender(true);
-        return true;
+        return restored.skipped ? { message: t('ruleUndoSkipped') } : true;
       });
     } catch {
       button.disabled = false;
@@ -312,6 +324,7 @@
   async function onToggle() {
     if (!ready) return;
     const enableSite = els.toggle.checked;
+    loadStateToken += 1;
     els.toggle.disabled = true;
     try {
       const result = await api.runtime.sendMessage({
@@ -346,30 +359,28 @@
     try {
       const ok = await ensureContentScript();
       if (!ok) throw new Error('content script unavailable');
-      await api.tabs.sendMessage(tab.id, {
+      const response = await api.tabs.sendMessage(tab.id, {
         type: 'START_PICKER',
         mode,
         source: 'popup'
       });
+      if (!response || response.ok !== true) {
+        const error = new Error('picker rejected');
+        error.code = response && response.error;
+        throw error;
+      }
       window.close();
-    } catch {
+    } catch (error) {
+      button.disabled = false;
       button.textContent = label;
       await refreshAccess();
-      if (access.mode === 'permission') {
-        flash(t('permissionMissing'));
+      if (error && error.code === 'whitelisted') {
+        flash(t('notifyWhitelistedSite'));
       } else if (access.mode === 'inject') {
         flash(t('contentScriptMissing'));
       } else {
         flash(t('pickerStartFailed'));
       }
-    }
-  }
-
-  async function checkHostAccess() {
-    try {
-      return await api.permissions.contains({ origins: ACCESS_ORIGINS });
-    } catch {
-      return true;
     }
   }
 
@@ -405,7 +416,6 @@
   async function refreshAccess() {
     if (!ready || !tab) return;
     const token = ++accessToken;
-    const hostAccess = await checkHostAccess();
     let scriptReady = await pingContentScript();
     if (!scriptReady) {
       await injectContentScript();
@@ -414,61 +424,29 @@
     if (token !== accessToken) return;
     access.checked = true;
     access.scriptReady = scriptReady;
-    access.mode = !hostAccess ? 'permission' : (!scriptReady ? 'inject' : '');
+    access.mode = !scriptReady ? 'inject' : '';
     render();
   }
 
   function renderAccessNotice() {
-    if (!access.checked || !access.mode) {
+    if (!access.checked || access.mode !== 'inject') {
       els.accessNotice.classList.add('hidden');
       return;
     }
     els.accessNotice.classList.remove('hidden');
-
-    if (access.mode === 'inject') {
-      els.accessTitle.textContent = t('accessInjectTitle');
-      els.accessText.textContent = t('accessInjectText');
-      els.accessAction.textContent = t('refreshPage');
-      els.accessAction.disabled = false;
-      return;
-    }
-
-    els.accessTitle.textContent = access.scriptReady ? t('accessPartialTitle') : t('accessMissingTitle');
-    els.accessText.textContent = access.scriptReady ? t('accessPartialText') : t('accessMissingText');
-    els.accessAction.textContent = access.busy ? t('requesting') : t('allowSiteAccess');
-    els.accessAction.disabled = access.busy;
+    els.accessTitle.textContent = t('accessInjectTitle');
+    els.accessText.textContent = t('accessInjectText');
+    els.accessAction.textContent = t('refreshPage');
+    els.accessAction.disabled = false;
   }
 
   async function onAccessAction() {
-    if (!access.checked || !tab || access.busy) return;
-
-    if (access.mode === 'inject') {
-      try {
-        await api.tabs.reload(tab.id);
-        window.close();
-      } catch {
-        flash(t('reloadFailed'));
-      }
-      return;
-    }
-
-    if (access.mode !== 'permission') return;
-
-    access.busy = true;
-    renderAccessNotice();
+    if (!access.checked || !tab || access.mode !== 'inject') return;
     try {
-      const granted = await api.permissions.request({ origins: ACCESS_ORIGINS });
-      if (granted) {
-        await refreshAccess();
-        try {
-          await api.tabs.sendMessage(tab.id, { type: 'RESYNC' });
-        } catch {
-        }
-      }
+      await api.tabs.reload(tab.id);
+      window.close();
     } catch {
-    } finally {
-      access.busy = false;
-      render();
+      flash(t('reloadFailed'));
     }
   }
 

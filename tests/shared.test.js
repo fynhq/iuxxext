@@ -52,20 +52,31 @@ const {
   hostOfUrl,
   normalizeDomain,
   normalizePath,
+  normalizePathResult,
   normalizeScope,
   normalizePickScope,
   baseDomainOf,
+  baseDomainInfo,
   ruleTargetForScope,
   normalizeRule,
   normalizeRulesPayload,
   normalizeLegacyRules,
   normalizeWhitelist,
   normalizeBackup,
+  serializeBackup,
+  decodeBackupText,
+  planImportBackup,
+  utf8ByteLength,
   selectorIsStorable,
   ruleMatchesHost,
   ruleMatchesPath,
   ruleMatchesPage,
   countAnchorRules,
+  relatedAnchorStats,
+  pluralMessageKey,
+  pickerKeyAction,
+  undoLatest,
+  createUndoBar,
   matchingWhitelist,
   isWhitelisted,
   readStore,
@@ -78,7 +89,9 @@ const {
   stableClasses,
   RULES_KEY,
   WHITELIST_KEY,
-  SETTINGS_KEY
+  SETTINGS_KEY,
+  MAX_BACKUP_BYTES,
+  MAX_PATH_LENGTH
 } = globalThis.IUXX;
 
 test('hostOfUrl only accepts http and https', () => {
@@ -318,4 +331,266 @@ test('stableClasses prefers non-ephemeral names', () => {
   assert.deepEqual(stableClasses(onlyEphemeral), ['active', 'open']);
   const hashed = { classList: ['card-a1b2', 'layout'] };
   assert.deepEqual(stableClasses(hashed), ['layout']);
+});
+
+test('path normalization strips query and fragment and rejects overlong input', () => {
+  assert.deepEqual(normalizePathResult('/watch?q=1#episode'), {
+    ok: true,
+    value: '/watch',
+    error: '',
+    stripped: true
+  });
+  assert.equal(normalizePath('/watch?q=1'), '/watch');
+  assert.equal(normalizePathResult('/' + 'x'.repeat(MAX_PATH_LENGTH)).ok, false);
+  assert.equal(normalizePathResult('/' + 'x'.repeat(MAX_PATH_LENGTH)).error, 'tooLong');
+  assert.equal(normalizePathResult('/watch\n?q=1').ok, false);
+  assert.equal(normalizeRule({
+    host: 'example.com',
+    selector: '.ad',
+    path: '/' + 'x'.repeat(MAX_PATH_LENGTH)
+  }), null);
+});
+
+test('base domains handle known public and private suffixes conservatively', () => {
+  assert.equal(baseDomainOf('www.example.com.pl'), 'example.com.pl');
+  assert.equal(baseDomainOf('www.example.com.ua'), 'example.com.ua');
+  assert.equal(baseDomainOf('www.example.com'), 'example.com');
+  assert.equal(baseDomainOf('news.example.co.uk'), 'example.co.uk');
+  assert.equal(baseDomainOf('a.user.github.io'), 'user.github.io');
+  assert.equal(baseDomainOf('a.tenant.vercel.app'), 'tenant.vercel.app');
+  assert.equal(baseDomainOf('com.pl'), '');
+  assert.equal(baseDomainInfo('www.example.co.uk').reliable, true);
+  const unknown = baseDomainInfo('www.example.unknown-suffix');
+  assert.equal(unknown.reliable, false);
+  assert.equal(unknown.domain, 'www.example.unknown-suffix');
+  assert.notEqual(unknown.domain, 'unknown-suffix');
+  assert.deepEqual(ruleTargetForScope('base', 'www.example.com.pl'), {
+    host: 'example.com.pl',
+    scope: 'host'
+  });
+  assert.equal(ruleTargetForScope('base', 'www.example.unknown-suffix').host, 'www.example.unknown-suffix');
+});
+
+test('whole-page selector checks block broad roots without rejecting ordinary selectors', () => {
+  for (const selector of [
+    'body *', 'html *', 'body > *', 'html > body > *', '*', 'body', 'html.foo',
+    'body[data-theme="dark"]', 'html > body.dark', ':is(body)', ':where(html.foo)',
+    'html.foo *', 'body.dark > *', 'body *, .ad', '.ad, html *'
+  ]) {
+    assert.equal(selectorIsStorable(selector), false, selector);
+  }
+  for (const selector of [
+    '.ad', 'body .ad', 'body > main .ad', 'body.foo .ad', 'main > *', '.content > *',
+    ':is(.ad, .promo)', '.ad:not(.hidden, .ignored)', '[data-label=","]'
+  ]) {
+    assert.equal(selectorIsStorable(selector), true, selector);
+  }
+});
+
+test('backup decoder uses UTF-8 bytes across both sides of 2 MiB and the budget', () => {
+  assert.equal(utf8ByteLength('界'), 3);
+  const base = JSON.stringify({
+    format: 'iuxx-backup',
+    version: 2,
+    rules: [],
+    whitelist: [],
+    settings: {}
+  });
+  const padded = (bytes) => base + ' '.repeat(bytes - utf8ByteLength(base));
+  assert.equal(decodeBackupText(padded(2 * 1024 * 1024 - 1)).bytes, 2 * 1024 * 1024 - 1);
+  assert.equal(decodeBackupText(padded(2 * 1024 * 1024 + 1)).bytes, 2 * 1024 * 1024 + 1);
+  assert.equal(decodeBackupText(padded(MAX_BACKUP_BYTES)).bytes, MAX_BACKUP_BYTES);
+  assert.throws(
+    () => decodeBackupText(padded(MAX_BACKUP_BYTES + 1)),
+    (error) => error.code === 'backupTooLarge' && error.bytes === MAX_BACKUP_BYTES + 1
+  );
+});
+
+test('2000 maximum-length selectors survive an export and replace-import round trip', () => {
+  const selector = '.' + 'x'.repeat(1023);
+  const rules = Array.from({ length: 2000 }, (_, index) => ({
+    id: `rule-${index}`,
+    host: `h${index}.example`,
+    scope: 'host',
+    selector,
+    path: '',
+    enabled: true,
+    preview: '',
+    createdAt: index + 1
+  }));
+  const text = serializeBackup(
+    { rules, whitelist: ['example.com'] },
+    { keepPickerOpen: true, defaultScope: 'current-sub' },
+    '2026-01-01T00:00:00.000Z'
+  );
+  assert.ok(utf8ByteLength(text) > 2 * 1024 * 1024);
+  assert.ok(utf8ByteLength(text) <= MAX_BACKUP_BYTES);
+  const decoded = decodeBackupText(text);
+  const plan = planImportBackup({ rules: [], whitelist: [] }, decoded.parsed, 'replace');
+  assert.equal(plan.ok, true);
+  assert.equal(plan.added, 2000);
+  assert.equal(plan.skipped, 0);
+  assert.equal(plan.total, 2000);
+  assert.equal(plan.rules.every((rule) => rule.selector.length === 1024), true);
+  assert.deepEqual(plan.whitelist, ['example.com']);
+});
+
+test('5000 rules with maximum-length fields survive an export and replace-import round trip', () => {
+  const selector = '.' + 'x'.repeat(1023);
+  const labels = Array.from({ length: 4 }, () => 'h'.repeat(50)).join('.');
+  const rules = Array.from({ length: 5000 }, (_, index) => ({
+    id: `large-${index}-` + 'i'.repeat(100),
+    host: `h${index}.${labels}.example`,
+    scope: 'host',
+    selector,
+    path: '/' + 'p'.repeat(199),
+    enabled: true,
+    preview: 'v'.repeat(120),
+    createdAt: index + 1
+  }));
+  const text = serializeBackup(
+    { rules, whitelist: [] },
+    { keepPickerOpen: false, defaultScope: 'current' },
+    '2026-01-01T00:00:00.000Z'
+  );
+  assert.ok(utf8ByteLength(text) <= MAX_BACKUP_BYTES);
+  const decoded = decodeBackupText(text);
+  const plan = planImportBackup({ rules: [], whitelist: [] }, decoded.parsed, 'replace');
+  assert.equal(plan.ok, true);
+  assert.equal(plan.added, 5000);
+  assert.equal(plan.skipped, 0);
+  assert.equal(plan.total, 5000);
+});
+
+test('export checks the UTF-8 budget before creating a file', () => {
+  assert.throws(
+    () => serializeBackup({
+      rules: [],
+      whitelist: ['x'.repeat(MAX_BACKUP_BYTES)]
+    }, { keepPickerOpen: false, defaultScope: 'current' }),
+    (error) => error.code === 'backupTooLarge' && error.bytes > MAX_BACKUP_BYTES
+  );
+});
+
+test('backup planning reports invalid and duplicate rules instead of hiding skips', () => {
+  const parsed = normalizeBackup({
+    format: 'iuxx-backup',
+    version: 2,
+    rules: [
+      { id: 'one', host: 'example.com', selector: '.ad' },
+      { id: 'two', host: 'example.com', selector: '.ad' },
+      { id: 'bad', host: 'example.com', selector: '.bad {' },
+      { id: 'root', host: 'example.com', selector: 'body *' }
+    ]
+  });
+  assert.equal(parsed.skipped, 3);
+  const plan = planImportBackup({ rules: [], whitelist: [] }, parsed, 'replace');
+  assert.equal(plan.ok, true);
+  assert.equal(plan.added, 1);
+  assert.equal(plan.skipped, 3);
+  assert.equal(plan.total, 1);
+});
+
+test('an all-invalid replace backup is rejected rather than treated as empty', () => {
+  const original = normalizeRule({ id: 'keep', host: 'example.com', selector: '.keep' });
+  const parsed = normalizeBackup({
+    format: 'iuxx-backup',
+    version: 2,
+    rules: [
+      { host: 'new.example', selector: '.bad {' },
+      { host: 'new.example', selector: 'body *' }
+    ],
+    whitelist: []
+  });
+  assert.equal(parsed.rules.length, 0);
+  assert.equal(parsed.skipped, 2);
+  const store = { rules: [original], whitelist: ['example.com'] };
+  const plan = planImportBackup(store, parsed, 'replace');
+  assert.equal(plan.ok, false);
+  assert.equal(plan.error, 'invalid');
+  assert.deepEqual(store.rules, [original]);
+  assert.deepEqual(store.whitelist, ['example.com']);
+});
+
+test('popup anchor statistics include exact, base, domain, and global anchors', () => {
+  const rules = [
+    { id: 'exact', host: 'www.example.com', scope: 'host' },
+    { id: 'base', host: 'example.com', scope: 'host' },
+    { id: 'domain', host: 'example.com', scope: 'domain' },
+    { id: 'global-1', host: '*', scope: 'global' },
+    { id: 'global-2', host: '*', scope: 'global' },
+    { id: 'other', host: 'other.test', scope: 'host' }
+  ];
+  const stats = relatedAnchorStats(rules, 'www.example.com');
+  const counts = new Map(stats.anchors.map((anchor) => [anchor.host, anchor.count]));
+  assert.equal(counts.get('www.example.com'), 1);
+  assert.equal(counts.get('example.com'), 2);
+  assert.equal(counts.get('*'), 2);
+  assert.equal(counts.has('other.test'), false);
+  assert.equal(stats.host, 'example.com');
+  assert.equal(stats.count, 2);
+});
+
+test('picker keyboard mapping supports a mouse-free blocking and zap flow', () => {
+  assert.equal(pickerKeyAction('Enter', 'block', true, false), 'select');
+  assert.equal(pickerKeyAction('ArrowRight', 'block', true, false), 'next');
+  assert.equal(pickerKeyAction('ArrowLeft', 'block', true, true), 'previous');
+  assert.equal(pickerKeyAction('ArrowUp', 'block', true, true), 'grow');
+  assert.equal(pickerKeyAction('ArrowDown', 'block', true, true), 'shrink');
+  assert.equal(pickerKeyAction('Enter', 'block', true, true), 'confirm');
+  assert.equal(pickerKeyAction('Delete', 'zap', true, false), 'zap');
+  assert.equal(pickerKeyAction('Backspace', 'zap', true, false), 'zap');
+  assert.equal(pickerKeyAction('Escape', 'zap', true, false), 'exit');
+  assert.equal(pluralMessageKey('matchCount', 1), 'matchCountOne');
+  assert.equal(pluralMessageKey('matchCount', 2), 'matchCount');
+});
+
+test('undo history restores B then A and retains an entry after a failed restore', () => {
+  const restored = [];
+  const entries = ['A', 'B'];
+  const second = undoLatest(entries, (entry) => {
+    restored.push(entry);
+    return true;
+  });
+  assert.deepEqual(second, { ok: true, restored: true, remaining: 1 });
+  const first = undoLatest(entries, (entry) => {
+    restored.push(entry);
+    return true;
+  });
+  assert.deepEqual(first, { ok: true, restored: true, remaining: 0 });
+  assert.deepEqual(restored, ['B', 'A']);
+  entries.push('C');
+  const failed = undoLatest(entries, () => false);
+  assert.deepEqual(failed, { ok: false, reason: 'failed', remaining: 1 });
+  assert.deepEqual(entries, ['C']);
+});
+
+test('undo bar keeps asynchronous bulk feedback visible and cancels its hide timer', async () => {
+  let clickHandler = null;
+  const classes = new Set();
+  const bar = {
+    classList: {
+      add(value) { classes.add(value); },
+      remove(value) { classes.delete(value); }
+    }
+  };
+  const text = { textContent: '' };
+  const button = {
+    disabled: false,
+    textContent: '',
+    addEventListener(type, listener) {
+      if (type === 'click') clickHandler = listener;
+    }
+  };
+  const undo = createUndoBar({ bar, text, button, duration: 10 });
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  undo.show('Deleted 2 rules.', () => pending);
+  const clicking = clickHandler();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(classes.has('hidden'), false);
+  release({ message: 'Undo partial: 1 restored, 1 skipped.' });
+  await clicking;
+  assert.equal(text.textContent, 'Undo partial: 1 restored, 1 skipped.');
+  undo.hide();
 });

@@ -336,7 +336,7 @@
     "message": "No matches."
   },
   "searchCount": {
-    "message": "$1 / $2"
+    "message": "$1 of $2 rules"
   },
   "ruleSearchPlaceholder": {
     "message": "Search rules"
@@ -402,7 +402,7 @@
     "message": "Imported $1, skipped $2."
   },
   "importFailed": {
-    "message": "Import failed. File unchanged."
+    "message": "Import failed. Existing data was not changed."
   },
   "importInvalid": {
     "message": "Not an IUxx backup."
@@ -411,7 +411,7 @@
     "message": "No usable rules or exceptions."
   },
   "importTooLarge": {
-    "message": "File too large (max 2 MB)."
+    "message": "File exceeds the $1-byte UTF-8 budget."
   },
   "exportDone": {
     "message": "Exported $1 rules."
@@ -501,7 +501,7 @@
     "message": "Block this range (Enter)"
   },
   "pickerHintBar": {
-    "message": "←/→ Previous/next · ↑ Expand · ↓ Shrink · Enter Block · Esc Exit"
+    "message": "←/→ Traverse · Enter Select/Block · ↑ Expand · ↓ Shrink · Esc Exit"
   },
   "outermostRange": {
     "message": "This is already the outermost range."
@@ -588,7 +588,7 @@
     "message": "Stop preview"
   },
   "zapSuccess": {
-    "message": "Element hidden temporarily. Reload the page to restore."
+    "message": "Element hidden temporarily. Undo remains available."
   },
   "zapUndone": {
     "message": "Element restored."
@@ -597,6 +597,120 @@
     "message": "$1 hidden"
   },
   "zapExitHint": {
-    "message": "$1 elements stay hidden until this page is reloaded."
+    "message": "$1 elements stay hidden. Use Undo to restore them one by one."
+  },
+  "searchCountOne": {
+    "message": "$1 of $2 rule"
+  },
+  "groupRuleCountFiltered": {
+    "message": "$1 of $2 rules"
+  },
+  "disableFilteredTitle": {
+    "message": "Disable only the $2 filtered rules for $1"
+  },
+  "enableFilteredTitle": {
+    "message": "Enable only the $2 filtered rules for $1"
+  },
+  "deleteFilteredTitle": {
+    "message": "Delete only the $2 filtered rules for $1"
+  },
+  "groupDeleteConfirmOne": {
+    "message": "Delete the rule for $1?"
+  },
+  "groupFilteredDeleteConfirm": {
+    "message": "Delete the $2 filtered rules for $1? Other rules for this site will be kept."
+  },
+  "groupDeletedOne": {
+    "message": "Deleted 1 rule."
+  },
+  "groupEnabledOne": {
+    "message": "Enabled 1 rule."
+  },
+  "groupDisabledOne": {
+    "message": "Disabled 1 rule."
+  },
+  "groupUndoAll": {
+    "message": "Undo complete: $1 restored, $2 skipped."
+  },
+  "groupUndoPartial": {
+    "message": "Undo partial: $1 restored, $2 skipped."
+  },
+  "groupUndoNone": {
+    "message": "Nothing restored: $1 restored, $2 skipped."
+  },
+  "ruleUndoSkipped": {
+    "message": "The rule was not restored because it already exists or a rule limit was reached."
+  },
+  "exportTooLarge": {
+    "message": "Backup is $1 UTF-8 bytes, above the $2-byte budget. Reduce rules before exporting."
+  },
+  "exportDoneOne": {
+    "message": "Exported 1 rule."
+  },
+  "importLimit": {
+    "message": "Import rejected: a site rule limit would be exceeded. Existing data was not changed."
+  },
+  "importLimitTotal": {
+    "message": "Import rejected: the total rule limit would be exceeded. Existing data was not changed."
+  },
+  "rulePathTooLong": {
+    "message": "Path exceeds the $1-character limit. Shorten it; it will not be truncated automatically."
+  },
+  "rulePathInvalid": {
+    "message": "Enter a valid path without control characters."
+  },
+  "rulePathNormalized": {
+    "message": "Saved path: $1"
+  },
+  "rulePathStripped": {
+    "message": "Query and fragment will be stripped. Saved path: $1"
+  },
+  "ruleLimitWarningGlobal": {
+    "message": "$1 / $2 global rules."
+  },
+  "ruleLimitWarningAnchor": {
+    "message": "$1 has $2 / $3 rules that can affect this site."
+  },
+  "matchCountOne": {
+    "message": "1 element matches"
+  },
+  "scopeUnavailable": {
+    "message": "A reliable base domain is unavailable for this site. Choose a different scope."
+  },
+  "zapCountOne": {
+    "message": "1 hidden"
+  },
+  "zapUndoneMore": {
+    "message": "Element restored. Hidden elements remaining: $1; undo again is available."
+  },
+  "zapUndoMissing": {
+    "message": "The last element could not be restored. Hidden elements remaining: $1."
+  },
+  "zapExitHintOne": {
+    "message": "1 element stays hidden. Use Undo to restore it."
+  },
+  "disableFilteredTitleOne": {
+    "message": "Disable only the filtered rule for $1"
+  },
+  "enableFilteredTitleOne": {
+    "message": "Enable only the filtered rule for $1"
+  },
+  "deleteFilteredTitleOne": {
+    "message": "Delete only the filtered rule for $1"
+  },
+  "groupFilteredDeleteConfirmOne": {
+    "message": "Delete the filtered rule for $1? Other rules for this site will be kept."
+  },
+  "blockSuccessPath": {
+    "message": "Blocked on $1. It stays hidden after matching reloads."
+  },
+  "disableFiltered": {
+    "message": "Disable filtered"
+  },
+  "enableFiltered": {
+    "message": "Enable filtered"
+  },
+  "deleteFiltered": {
+    "message": "Delete filtered"
   }
 }

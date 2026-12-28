@@ -5,9 +5,11 @@
   --text: #172033;
   --muted: #6b7280;
   --line: #e5e7eb;
-  --accent: #e5484d;
-  --accent-strong: #cc3439;
-  --accent-soft: rgba(229, 72, 77, 0.09);
+  --accent: #b42318;
+  --accent-strong: #8f1d14;
+  --accent-button: #c4323a;
+  --accent-button-hover: #a9252c;
+  --accent-soft: rgba(180, 35, 24, 0.09);
   --focus: rgba(229, 72, 77, 0.35);
   --shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
 }
@@ -19,9 +21,11 @@
     --text: #e8eaf0;
     --muted: #9aa2b1;
     --line: #2c313c;
-    --accent: #f2555a;
-    --accent-strong: #ff6b70;
-    --accent-soft: rgba(242, 85, 90, 0.14);
+    --accent: #ff9a9e;
+    --accent-strong: #ffc2c4;
+    --accent-button: #c83e45;
+    --accent-button-hover: #a92f36;
+    --accent-soft: rgba(255, 154, 158, 0.14);
     --focus: rgba(242, 85, 90, 0.4);
     --shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
   }
@@ -265,7 +269,7 @@ main {
   border: 0;
   border-radius: 9px;
   padding: 10px 14px;
-  background: var(--accent);
+  background: var(--accent-button);
   color: #fff;
   font-family: inherit;
   font-size: 14px;
@@ -276,7 +280,7 @@ main {
 }
 
 .primary-btn:hover:not(:disabled) {
-  background: var(--accent-strong);
+  background: var(--accent-button-hover);
 }
 
 .primary-btn:active:not(:disabled) {
@@ -292,7 +296,7 @@ main {
 .hint {
   margin: 8px 2px 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -329,7 +333,7 @@ main {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -345,7 +349,7 @@ main {
 .limit-warning {
   margin: 8px 0 0;
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -403,7 +407,7 @@ main {
   border-radius: 4px;
   background: var(--bg-soft);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -436,7 +440,7 @@ main {
 
 .rule-selector {
   margin-top: 1px;
-  font: 10.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -452,7 +456,7 @@ main {
   border-radius: 6px;
   padding: 3px 8px;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -516,7 +520,7 @@ main {
   border: 0;
   border-radius: 7px;
   padding: 7px 12px;
-  background: var(--accent);
+  background: var(--accent-button);
   color: #fff;
   font: inherit;
   font-weight: 600;
@@ -524,7 +528,7 @@ main {
 }
 
 .access-btn:hover:not(:disabled) {
-  background: var(--accent-strong);
+  background: var(--accent-button-hover);
 }
 
 .access-btn:disabled {
@@ -582,9 +586,7 @@ footer {
 .undo-bar span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .undo-btn {
@@ -596,7 +598,7 @@ footer {
   background: var(--bg-soft);
   color: var(--text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -622,7 +624,7 @@ footer {
 
   .ghost-btn,
   .link-btn {
-    min-height: 40px;
+    min-height: 44px;
     padding: 9px 10px;
   }
 
@@ -631,6 +633,8 @@ footer {
   }
 
   .switch {
+    min-width: 44px;
+    min-height: 44px;
     padding: 8px 0;
   }
 
@@ -666,6 +670,8 @@ footer {
   }
 
   .rule-toggle {
+    min-width: 44px;
+    min-height: 44px;
     padding: 9px 4px 0 0;
   }
 
@@ -683,7 +689,7 @@ footer {
   }
 
   .rule-del {
-    min-height: 38px;
+    min-height: 44px;
     padding: 8px 12px;
     font-size: 12px;
   }
@@ -696,5 +702,10 @@ footer {
   .count {
     min-width: 20px;
     height: 20px;
+  }
+
+  .undo-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
 }

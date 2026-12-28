@@ -336,7 +336,7 @@
     "message": "没有匹配项。"
   },
   "searchCount": {
-    "message": "$1 / $2"
+    "message": "$2 条规则中匹配 $1 条"
   },
   "ruleSearchPlaceholder": {
     "message": "搜索规则"
@@ -402,7 +402,7 @@
     "message": "已导入 $1 条，跳过 $2 条。"
   },
   "importFailed": {
-    "message": "导入失败，文件未修改。"
+    "message": "导入失败，原有数据未更改。"
   },
   "importInvalid": {
     "message": "不是 IUxx 备份文件。"
@@ -411,7 +411,7 @@
     "message": "没有可用的规则或例外。"
   },
   "importTooLarge": {
-    "message": "文件过大（上限 2 MB）。"
+    "message": "文件超过 $1 字节的 UTF-8 预算。"
   },
   "exportDone": {
     "message": "已导出 $1 条规则。"
@@ -501,7 +501,7 @@
     "message": "屏蔽此范围（Enter）"
   },
   "pickerHintBar": {
-    "message": "←/→ 切换元素 · ↑ 扩大 · ↓ 缩小 · Enter 屏蔽 · Esc 退出"
+    "message": "←/→ 遍历 · Enter 选择/屏蔽 · ↑ 扩大 · ↓ 缩小 · Esc 退出"
   },
   "outermostRange": {
     "message": "已经是最外层范围。"
@@ -588,7 +588,7 @@
     "message": "退出预览"
   },
   "zapSuccess": {
-    "message": "已临时隐藏，刷新页面后恢复。"
+    "message": "已临时隐藏，可继续撤销。"
   },
   "zapUndone": {
     "message": "元素已恢复。"
@@ -597,6 +597,120 @@
     "message": "已隐藏 $1 个"
   },
   "zapExitHint": {
-    "message": "$1 个元素会保持隐藏，刷新页面后恢复。"
+    "message": "$1 个元素保持隐藏，可使用撤销逐个恢复。"
+  },
+  "searchCountOne": {
+    "message": "$2 条规则中匹配 $1 条"
+  },
+  "groupRuleCountFiltered": {
+    "message": "共 $2 条，筛选出 $1 条"
+  },
+  "disableFilteredTitle": {
+    "message": "仅停用 $1 的 $2 条筛选结果"
+  },
+  "enableFilteredTitle": {
+    "message": "仅启用 $1 的 $2 条筛选结果"
+  },
+  "deleteFilteredTitle": {
+    "message": "仅删除 $1 的 $2 条筛选结果"
+  },
+  "groupDeleteConfirmOne": {
+    "message": "删除 $1 的这条规则？"
+  },
+  "groupFilteredDeleteConfirm": {
+    "message": "删除 $1 的 $2 条筛选结果？该站点的其他规则会保留。"
+  },
+  "groupDeletedOne": {
+    "message": "已删除 1 条规则。"
+  },
+  "groupEnabledOne": {
+    "message": "已启用 1 条规则。"
+  },
+  "groupDisabledOne": {
+    "message": "已停用 1 条规则。"
+  },
+  "groupUndoAll": {
+    "message": "撤销完成：恢复 $1 条，跳过 $2 条。"
+  },
+  "groupUndoPartial": {
+    "message": "仅部分撤销：恢复 $1 条，跳过 $2 条。"
+  },
+  "groupUndoNone": {
+    "message": "未恢复规则：恢复 $1 条，跳过 $2 条。"
+  },
+  "ruleUndoSkipped": {
+    "message": "规则未恢复，因为已存在相同规则或已达规则上限。"
+  },
+  "exportTooLarge": {
+    "message": "备份为 $1 个 UTF-8 字节，超过 $2 字节预算。请先减少规则再导出。"
+  },
+  "exportDoneOne": {
+    "message": "已导出 1 条规则。"
+  },
+  "importLimit": {
+    "message": "已拒绝导入：站点规则数将超过上限，原有数据未更改。"
+  },
+  "importLimitTotal": {
+    "message": "已拒绝导入：规则总数将超过上限，原有数据未更改。"
+  },
+  "rulePathTooLong": {
+    "message": "路径超过 $1 字符上限，请缩短；不会自动截断。"
+  },
+  "rulePathInvalid": {
+    "message": "请输入不含控制字符的有效路径。"
+  },
+  "rulePathNormalized": {
+    "message": "将保存路径：$1"
+  },
+  "rulePathStripped": {
+    "message": "查询参数和片段会被剥离。将保存路径：$1"
+  },
+  "ruleLimitWarningGlobal": {
+    "message": "全局规则已有 $1 / $2 条。"
+  },
+  "ruleLimitWarningAnchor": {
+    "message": "$1 有 $2 / $3 条可影响本站的规则。"
+  },
+  "matchCountOne": {
+    "message": "1 个元素匹配"
+  },
+  "scopeUnavailable": {
+    "message": "无法可靠确定本站主域名，请选择其他范围。"
+  },
+  "zapCountOne": {
+    "message": "已隐藏 1 个"
+  },
+  "zapUndoneMore": {
+    "message": "元素已恢复，剩余隐藏元素：$1，可再次撤销。"
+  },
+  "zapUndoMissing": {
+    "message": "最后一个元素无法恢复，剩余隐藏元素：$1。"
+  },
+  "zapExitHintOne": {
+    "message": "1 个元素保持隐藏，可使用撤销恢复。"
+  },
+  "disableFilteredTitleOne": {
+    "message": "仅停用 $1 的这条筛选结果"
+  },
+  "enableFilteredTitleOne": {
+    "message": "仅启用 $1 的这条筛选结果"
+  },
+  "deleteFilteredTitleOne": {
+    "message": "仅删除 $1 的这条筛选结果"
+  },
+  "groupFilteredDeleteConfirmOne": {
+    "message": "删除 $1 的这条筛选结果？该站点的其他规则会保留。"
+  },
+  "blockSuccessPath": {
+    "message": "已在 $1 屏蔽，匹配该路径的页面刷新后仍会生效。"
+  },
+  "disableFiltered": {
+    "message": "停用筛选结果"
+  },
+  "enableFiltered": {
+    "message": "启用筛选结果"
+  },
+  "deleteFiltered": {
+    "message": "删除筛选结果"
   }
 }

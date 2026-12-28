@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
   "icons": {
@@ -27,13 +27,11 @@
   "permissions": [
     "storage",
     "menus",
+    "notifications",
     "scripting",
     "activeTab"
   ],
   "host_permissions": [
-    "*://*/*"
-  ],
-  "optional_host_permissions": [
     "*://*/*"
   ],
   "background": {
